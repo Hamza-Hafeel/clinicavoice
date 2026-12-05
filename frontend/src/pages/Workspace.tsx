@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HeyKoalaCall, type CallStatus, type TranscriptSegment } from '@heykoalaai/client'
 import { Button, Icon, Logo, Pill, ReadinessRing, WaveBars, cx } from '../components/ui'
-import { inr, intakeFields, intakeScript } from '../data/demo'
+import { inr, intakeScript } from '../data/demo'
 import { readInitialStep } from '../lib/hooks'
 import {
+  aiEditEncounterMedications,
   analyzeEncounter,
   createClinic,
   createEncounter,
@@ -19,11 +20,13 @@ import {
   sendEncounterForBilling,
   signOffEncounter,
   startVoiceSession,
+  updateEncounterMedications,
   type AuthSession,
   type Clinic,
   type Encounter,
   type HealthState,
   type StaffRole,
+  type SuggestedMedication,
   type TraceEvent,
 } from '../lib/api'
 
@@ -107,6 +110,13 @@ export default function Workspace() {
   const [signing, setSigning] = useState(false)
   const [sendingBilling, setSendingBilling] = useState(false)
   const [billSentByEnc, setBillSentByEnc] = useState<Record<string, boolean>>({})
+  const [editingMeds, setEditingMeds] = useState(false)
+  const [auditOpen, setAuditOpen] = useState(false)
+  const [draftMeds, setDraftMeds] = useState<SuggestedMedication[]>([])
+  const [rxAiPrompt, setRxAiPrompt] = useState('')
+  const [rxAiLoading, setRxAiLoading] = useState(false)
+  const [rxSaving, setRxSaving] = useState(false)
+  const [rxWarnings, setRxWarnings] = useState<string[]>([])
   const [newPatientOpen, setNewPatientOpen] = useState(false)
   const [newClinicOpen, setNewClinicOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -173,6 +183,9 @@ export default function Workspace() {
     if (!activeEnc) return
     setDictation(activeEnc.doctor_dictation || '')
     setSoapState(activeEnc.soap?.subjective ? 'done' : 'idle')
+    setEditingMeds(false)
+    setRxWarnings([])
+    setRxAiPrompt('')
     if (activeEnc.intake?.transcript && lines === 0) {
       setLines(intakeScript.length)
     }
@@ -431,6 +444,67 @@ export default function Workspace() {
     }
   }
 
+  const openMedEditor = () => {
+    if (!activeEnc) return
+    const existing = activeEnc.suggested_medications || []
+    setDraftMeds(
+      existing.length > 0
+        ? existing.map((m) => ({ ...m }))
+        : [{ medicine: '', dosage_frequency: '', indication: '', clinical_caution: '' }],
+    )
+    setRxWarnings([])
+    setEditingMeds(true)
+  }
+
+  const handleAiEditMeds = async () => {
+    if (!activeEnc || !rxAiPrompt.trim()) return
+    setRxAiLoading(true)
+    try {
+      const res = await aiEditEncounterMedications(
+        activeEnc.id,
+        rxAiPrompt.trim(),
+        draftMeds.filter((m) => m.medicine.trim()),
+        activeClinicId,
+        staffRole,
+      )
+      setDraftMeds(
+        res.medications.length
+          ? res.medications
+          : [{ medicine: '', dosage_frequency: '', indication: '', clinical_caution: '' }],
+      )
+      setRxWarnings(res.warnings || [])
+      setRxAiPrompt('')
+      await refreshAll()
+      setNotice('AI updated the prescription draft — review and click Save prescription')
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'AI medication update failed')
+    } finally {
+      setRxAiLoading(false)
+    }
+  }
+
+  const handleSaveMeds = async () => {
+    if (!activeEnc) return
+    const cleaned = draftMeds.filter((m) => m.medicine.trim())
+    setRxSaving(true)
+    try {
+      const updated = await updateEncounterMedications(activeEnc.id, cleaned, activeClinicId, staffRole)
+      setEncounters((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
+      setRxWarnings(updated.advisory_warnings || [])
+      setEditingMeds(false)
+      await refreshAll()
+      setNotice(
+        updated.advisory_warnings?.length
+          ? `Saved ${cleaned.length} medicine(s) with ${updated.advisory_warnings.length} safety alert(s)`
+          : `Saved ${cleaned.length} prescribed medicine(s) for ${updated.patient_name}`,
+      )
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Failed to save medicines')
+    } finally {
+      setRxSaving(false)
+    }
+  }
+
   const handleLogout = async () => {
     await logoutAuth()
     setAuth({ authenticated: false, google_oauth_ready: true, user: null })
@@ -514,9 +588,9 @@ export default function Workspace() {
     .toUpperCase()
 
   const stepTabs = [
-    { label: '1. Patient Intake', desc: 'Voice triage & DPDP consent' },
-    { label: '2. Doctor Scribe', desc: 'Dictation & SOAP note' },
-    { label: selfPay ? '3. Billing & Sign-off' : '3. TPA Desk & Sign-off', desc: selfPay ? 'Cash OPD settlement' : 'Pre-auth checklist' },
+    { label: '1. Intake' },
+    { label: '2. Consultation & Rx' },
+    { label: selfPay ? '3. Billing & Sign-off' : '3. TPA & Sign-off' },
   ]
 
   const sidebar = (
@@ -543,7 +617,7 @@ export default function Workspace() {
             )}
           </div>
           <div className="mt-1.5 text-sm font-semibold text-white">{activeClinic.name}</div>
-          <div className="text-[11px] text-teal-200">{activeClinic.city} · Google Tenant Lock</div>
+          <div className="text-[11px] text-teal-200">{activeClinic.city}</div>
         </div>
       ) : (
         <div className="mt-5 rounded-xl bg-white/10 p-3 ring-1 ring-white/15">
@@ -637,20 +711,21 @@ export default function Workspace() {
       </ul>
 
       <div className="mt-auto pt-6">
-        <div className="rounded-xl bg-white/10 p-3.5 ring-1 ring-white/15">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">Clinic Cashless Exposure</div>
-          <div className="mt-1 text-xl font-bold tabular-nums">{inr(totalAtRisk)}</div>
-          <div className="mt-0.5 text-[11px] text-teal-100/80">
-            {totalAtRisk === 0 ? 'All claims verified or self-pay' : 'Pending pre-auth documentation'}
+        {totalAtRisk > 0 && (
+          <div className="mb-3 rounded-xl bg-white/10 p-3.5 ring-1 ring-white/15">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">Claims at risk</div>
+            <div className="mt-1 text-xl font-bold tabular-nums">{inr(totalAtRisk)}</div>
           </div>
-        </div>
-        <div className="mt-3 flex gap-2">
-          <button
-            onClick={resetAll}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-white/10 py-2 text-xs font-semibold text-white hover:bg-white/20"
-          >
-            <Icon name="refresh" className="size-3.5" /> Reset Demo
-          </button>
+        )}
+        <div className="flex gap-2">
+          {!isGoogleAuthed && (
+            <button
+              onClick={resetAll}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-white/10 py-2 text-xs font-semibold text-white hover:bg-white/20"
+            >
+              <Icon name="refresh" className="size-3.5" /> Reset Demo
+            </button>
+          )}
           <a
             href="/"
             className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-white/10 py-2 text-xs font-semibold text-white hover:bg-white/20"
@@ -709,24 +784,19 @@ export default function Workspace() {
               ) : (
                 <>
                   <div className="font-semibold text-teal-950">{activeClinic.name}</div>
-                  <div className="text-xs text-muted">No patients queued yet — click + Patient in the sidebar to check in your first visit</div>
+                  <div className="text-xs text-muted">{activeClinic.city} · OPD Workspace</div>
                 </>
               )}
             </div>
           </div>
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <span
-              className={cx(
-                'hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium ring-1',
-                health?.voice_ready && health?.ai_ready
-                  ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
-                  : 'bg-amber-50 text-amber-800 ring-amber-200',
-              )}
-            >
-              <span className={cx('size-2 rounded-full', liveCallState === 'live' ? 'animate-pulse bg-emerald-500' : 'bg-emerald-600')} />
-              {liveCallState === 'live' ? `Voice: ${agentStatus}` : 'Voice + Bedrock + Postgres'}
-            </span>
+            {liveCallState === 'live' && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200">
+                <span className="size-2 animate-pulse rounded-full bg-emerald-500" />
+                Voice: {agentStatus}
+              </span>
+            )}
 
             {isGoogleAuthed && auth?.user ? (
               <div className="inline-flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-1 text-xs font-semibold text-teal-950">
@@ -763,70 +833,83 @@ export default function Workspace() {
           </div>
         </div>
 
-        {/* Clean Stepper + Patient Status Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-teal-100/80 bg-[#f8fbfb] px-5 py-2.5 lg:px-8">
-          <nav className="flex flex-wrap gap-1.5" aria-label="Encounter workflow steps">
-            {stepTabs.map((t, i) => {
-              const active = step === i
-              const done =
-                (i === 0 && Boolean(activeEnc?.dpdp_consent?.granted)) ||
-                (i === 1 && soapState === 'done') ||
-                (i === 2 && isSigned)
-              return (
-                <button
-                  key={t.label}
-                  onClick={() => goto(i as Step)}
-                  className={cx(
-                    'flex items-center gap-2 rounded-lg px-3.5 py-2 text-left text-xs font-semibold transition',
-                    active
-                      ? 'bg-teal-700 text-white shadow-sm'
-                      : 'bg-white text-teal-900 ring-1 ring-teal-200/80 hover:bg-teal-50',
-                  )}
-                >
-                  {done && !active && <Icon name="check" className="size-3.5 text-emerald-600" strokeWidth={2.8} />}
-                  <span>{t.label}</span>
-                  <span className={cx('hidden lg:inline font-normal', active ? 'text-teal-100' : 'text-muted')}>· {t.desc}</span>
-                </button>
-              )
-            })}
-          </nav>
+        {/* Clean Stepper shown ONLY when a patient encounter is active */}
+        {activeEnc && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-teal-100/80 bg-[#f8fbfb] px-5 py-2.5 lg:px-8">
+            <nav className="flex flex-wrap gap-1.5" aria-label="Encounter workflow steps">
+              {stepTabs.map((t, i) => {
+                const active = step === i
+                const done =
+                  (i === 0 && Boolean(activeEnc.dpdp_consent?.granted)) ||
+                  (i === 1 && soapState === 'done') ||
+                  (i === 2 && isSigned)
+                return (
+                  <button
+                    key={t.label}
+                    onClick={() => goto(i as Step)}
+                    className={cx(
+                      'flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-left text-xs font-semibold transition',
+                      active
+                        ? 'bg-teal-700 text-white shadow-sm'
+                        : 'bg-white text-teal-900 ring-1 ring-teal-200/80 hover:bg-teal-50',
+                    )}
+                  >
+                    {done && !active && <Icon name="check" className="size-3.5 text-emerald-600" strokeWidth={2.8} />}
+                    <span>{t.label}</span>
+                  </button>
+                )
+              })}
+            </nav>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-lg bg-white px-2.5 py-1.5 font-medium ring-1 ring-teal-100">
-              Consent:{' '}
-              <strong className={activeEnc?.dpdp_consent?.granted ? 'text-emerald-700' : 'text-amber-700'}>
-                {activeEnc?.dpdp_consent?.granted ? 'DPDP Verified' : 'Pending'}
-              </strong>
-            </span>
-            {selfPay ? (
-              <span className="rounded-lg bg-emerald-50 px-2.5 py-1.5 font-semibold text-emerald-800 ring-1 ring-emerald-200">
-                Direct Cash Settlement · ₹0 TPA Risk
-              </span>
-            ) : (
-              <>
-                <span className="rounded-lg bg-white px-2.5 py-1.5 font-medium ring-1 ring-teal-100">
-                  TPA Readiness: <strong className={readiness >= 85 ? 'text-emerald-700' : 'text-amber-700'}>{readiness}%</strong>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {selfPay ? (
+                <span className="rounded-lg bg-white px-2.5 py-1 font-medium text-teal-900 ring-1 ring-teal-200">
+                  Self-Pay · <strong>{inr(activeEnc.estimated_bill_inr || 0)}</strong>
                 </span>
-                <span className="rounded-lg bg-white px-2.5 py-1.5 font-medium ring-1 ring-teal-100">
-                  At Risk:{' '}
-                  <strong className={missingItems.length ? 'text-[#b9402f]' : 'text-emerald-700'}>
-                    {missingItems.length ? inr(activeEnc?.tpa_audit?.estimated_deduction_at_risk_inr || 0) : '₹0'}
-                  </strong>
-                </span>
-              </>
-            )}
+              ) : (
+                <>
+                  <span className="rounded-lg bg-white px-2.5 py-1 font-medium ring-1 ring-teal-100">
+                    TPA Readiness: <strong className={readiness >= 85 ? 'text-emerald-700' : 'text-amber-700'}>{readiness}%</strong>
+                  </span>
+                  {missingItems.length > 0 && (
+                    <span className="rounded-lg bg-white px-2.5 py-1 font-medium ring-1 ring-teal-100">
+                      At Risk: <strong className="text-[#b9402f]">{inr(activeEnc.tpa_audit?.estimated_deduction_at_risk_inr || 0)}</strong>
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </header>
 
       <main className="mx-auto max-w-[1400px] px-5 py-6 lg:px-8">
-        {step === 0 && (
+        {!activeEnc ? (
+          <Card className="mx-auto mt-10 max-w-xl p-8 text-center">
+            <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-teal-50 text-teal-700">
+              <Icon name="user" className="size-7" />
+            </div>
+            <h1 className="mt-4 font-display text-3xl text-teal-950">{activeClinic.name}</h1>
+            <p className="mt-2 text-sm text-muted">
+              No patients queued yet. Check in a patient to start intake, consultation notes, and billing.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Button onClick={() => setNewPatientOpen(true)}>+ Check In First Patient</Button>
+              {isGoogleAuthed && staffRole === 'doctor' && (
+                <Button variant="outline" onClick={() => setInviteOpen(true)}>
+                  + Invite Staff
+                </Button>
+              )}
+            </div>
+          </Card>
+        ) : null}
+
+        {activeEnc && step === 0 && (
           <div className="grid gap-6 xl:grid-cols-[1.15fr_1fr]">
             <Card className="p-6">
               <CardHeader
-                title="Voice Check-in & Consent"
-                subtitle="Capture spoken symptoms in English, Hindi, Kannada, or Malayalam (Hey Koala)"
-                right={listening || liveCallState === 'live' ? <WaveBars n={8} /> : <Pill tone="teal">EN · HI · KN · ML</Pill>}
+                title="Voice Check-in"
+                right={listening || liveCallState === 'live' ? <WaveBars n={8} /> : undefined}
               />
 
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-teal-100 bg-teal-50/70 p-4">
@@ -845,16 +928,12 @@ export default function Workspace() {
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-teal-950">
                       {liveCallState === 'live'
-                        ? `Hey Koala Agent (${agentStatus}) — Tap to end`
+                        ? `Live (${agentStatus}) — Tap to end`
                         : liveCallState === 'connecting'
-                        ? 'Connecting live room…'
-                        : 'Start Live Patient Voice Check-in'}
+                        ? 'Connecting…'
+                        : 'Start Voice Check-in'}
                     </div>
-                    <div className="text-xs text-muted">
-                      {liveCallState === 'live'
-                        ? `Room: ${activeRoom || 'live'} · DPDP consent & triage populate automatically`
-                        : 'Noise-cancelled WebRTC audio stream'}
-                    </div>
+                    <div className="text-xs text-muted">EN · HI · KN · ML supported</div>
                   </div>
                 </div>
                 <button
@@ -865,7 +944,7 @@ export default function Workspace() {
                   }}
                   className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50"
                 >
-                  {listening ? 'Pause preview' : 'Preview sample intake'}
+                  {listening ? 'Pause' : 'Sample intake'}
                 </button>
               </div>
 
@@ -880,7 +959,7 @@ export default function Workspace() {
                         )}
                       >
                         <div className={cx('mb-0.5 text-[10px] font-semibold uppercase tracking-wider', seg.speaker === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
-                          {seg.speaker === 'agent' ? 'Hey Koala Agent' : activeEnc?.patient_name || 'Patient'}
+                          {seg.speaker === 'agent' ? 'Assistant' : activeEnc.patient_name}
                         </div>
                         {seg.text}
                       </div>
@@ -888,9 +967,9 @@ export default function Workspace() {
                   ))
                 ) : (
                   <>
-                    {lines === 0 && !activeEnc?.intake?.transcript && (
+                    {lines === 0 && !activeEnc.intake?.transcript && (
                       <div className="rounded-xl border border-dashed border-teal-200 bg-[#f9fcfc] p-8 text-center text-sm text-muted">
-                        Live conversation transcript and verbal DPDP consent will appear here once check-in begins.
+                        Transcript appears here during check-in.
                       </div>
                     )}
                     {intakeScript.slice(0, lines).map((l, i) => (
@@ -902,13 +981,13 @@ export default function Workspace() {
                           )}
                         >
                           <div className={cx('mb-0.5 text-[10px] font-semibold uppercase tracking-wider', l.who === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
-                            {l.who === 'agent' ? 'Voice Agent' : activeEnc?.patient_name || 'Patient'}
+                            {l.who === 'agent' ? 'Assistant' : activeEnc.patient_name}
                           </div>
                           {l.text}
                         </div>
                       </div>
                     ))}
-                    {activeEnc?.intake?.transcript && lines === 0 && (
+                    {activeEnc.intake?.transcript && lines === 0 && (
                       <div className="rounded-xl bg-teal-50 p-4 text-sm text-teal-950 ring-1 ring-teal-100">{activeEnc.intake.transcript}</div>
                     )}
                   </>
@@ -919,16 +998,15 @@ export default function Workspace() {
             <div className="space-y-5">
               <Card className="p-6">
                 <CardHeader
-                  title="Patient Triage Summary"
-                  subtitle="Structured fields synced automatically to the consultation room"
-                  right={<Pill tone={activeEnc?.dpdp_consent?.granted ? 'ok' : 'amber'}>{activeEnc?.dpdp_consent?.granted ? 'Synced' : 'Pending Check-in'}</Pill>}
+                  title="Triage Summary"
+                  right={activeEnc.dpdp_consent?.granted ? <Pill tone="ok">Verified</Pill> : undefined}
                 />
                 <dl className="space-y-2.5">
                   {[
-                    { label: 'DPDP Consent', value: activeEnc?.dpdp_consent?.granted ? activeEnc.dpdp_consent.mode : 'Pending', filled: Boolean(activeEnc?.dpdp_consent?.granted) || lines >= 2 },
-                    { label: 'Chief Complaint', value: activeEnc?.intake?.chief_complaint || intakeFields[1].value, filled: Boolean(activeEnc?.intake?.chief_complaint) || lines >= 4 },
-                    { label: 'Duration', value: activeEnc?.intake?.duration || '4 days', filled: Boolean(activeEnc?.intake?.duration) || lines >= 4 },
-                    { label: 'Allergies', value: activeEnc?.intake?.allergies || 'None reported', filled: Boolean(activeEnc?.intake?.allergies) || lines >= 6 },
+                    { label: 'Consent', value: activeEnc.dpdp_consent?.granted ? 'Verified' : 'Pending', filled: Boolean(activeEnc.dpdp_consent?.granted) || lines >= 2 },
+                    { label: 'Chief Complaint', value: activeEnc.intake?.chief_complaint || 'Fever, body ache & fatigue', filled: Boolean(activeEnc.intake?.chief_complaint && !activeEnc.intake.chief_complaint.startsWith('Awaiting')) || lines >= 4 },
+                    { label: 'Duration', value: activeEnc.intake?.duration && activeEnc.intake.duration !== '-' ? activeEnc.intake.duration : '4 days', filled: Boolean(activeEnc.intake?.duration && activeEnc.intake.duration !== '-') || lines >= 4 },
+                    { label: 'Allergies', value: activeEnc.intake?.allergies || 'None reported', filled: Boolean(activeEnc.intake?.transcript) || lines >= 6 },
                   ].map((f) => (
                     <div
                       key={f.label}
@@ -942,28 +1020,21 @@ export default function Workspace() {
                       </span>
                       <dt className="w-28 shrink-0 text-xs font-medium text-muted">{f.label}</dt>
                       <dd className={cx('min-w-0 flex-1', f.filled ? 'font-semibold text-teal-950' : 'italic text-muted')}>
-                        {f.filled ? f.value : 'Waiting for check-in…'}
+                        {f.filled ? f.value : 'Pending'}
                       </dd>
                     </div>
                   ))}
                 </dl>
               </Card>
 
-              <div className="flex items-start gap-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 text-xs leading-relaxed text-teal-950">
-                <Icon name="eye" className="mt-0.5 size-4 shrink-0 text-indigo-600" />
-                <span>
-                  <strong>DPDP Redaction Active:</strong> Phone and Aadhaar numbers are masked as <code className="rounded bg-white px-1 py-0.5">[PHONE_REDACTED]</code> before LLM clinical structuring.
-                </span>
-              </div>
-
               <Button size="lg" className="w-full" onClick={() => goto(1)}>
-                Proceed to Doctor Scribe <Icon name="arrow" className="size-4" />
+                Next: Consultation &amp; Rx <Icon name="arrow" className="size-4" />
               </Button>
             </div>
           </div>
         )}
 
-        {step === 1 && (
+        {activeEnc && step === 1 && (
           <div className="grid gap-6 xl:grid-cols-2">
             <div className="space-y-5">
               <Card className="p-6">
@@ -1045,11 +1116,10 @@ export default function Workspace() {
 
             <Card className="flex flex-col p-6">
               <CardHeader
-                title="ABDM Structured SOAP Note"
-                subtitle="Assistive clinical record on AWS Bedrock · requires physician approval"
+                title="SOAP Note &amp; Rx"
                 right={
                   <Pill tone={isSigned ? 'ok' : 'amber'}>
-                    <Icon name="lock" className="size-3.5" /> {isSigned ? 'Signed & Locked' : 'Draft · Unsigned'}
+                    <Icon name="lock" className="size-3.5" /> {isSigned ? 'Signed & Locked' : 'Draft'}
                   </Pill>
                 }
               />
@@ -1109,11 +1179,6 @@ export default function Workspace() {
                         <div className="min-w-0 flex-1">
                           <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
                           <p className="mt-0.5 text-sm leading-relaxed text-teal-950">{text || '—'}</p>
-                          {k === 'O' && missingItems.length > 0 && (
-                            <Pill tone="alert" className="mt-2">
-                              Unstated proofs flagged, never fabricated
-                            </Pill>
-                          )}
                         </div>
                       </div>
                     ))}
@@ -1127,20 +1192,153 @@ export default function Workspace() {
                     ))}
                   </div>
 
-                  {(activeEnc.suggested_medications?.length ?? 0) > 0 && (
-                    <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-                      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="grid size-7 place-items-center rounded-lg bg-emerald-600 text-[11px] font-bold text-white">
-                            Rx
-                          </span>
-                          <div>
-                            <div className="text-xs font-semibold text-teal-950">AI Suggested Medicines (Clinical Decision Support)</div>
-                            <div className="text-[11px] text-muted">Disease-specific &amp; allergy-checked · Assistive until physician sign-off</div>
+                  <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="grid size-7 place-items-center rounded-lg bg-emerald-600 text-[11px] font-bold text-white">
+                          Rx
+                        </span>
+                        <div>
+                          <div className="text-xs font-semibold text-teal-950">
+                            {activeEnc.suggested_medications?.some((m) => m.prescribed_by_doctor)
+                              ? 'Prescribed Medicines (Doctor Reviewed / Edited)'
+                              : 'AI Suggested Medicines (NLEM / WHO Formulary Verified)'}
+                          </div>
+                          <div className="text-[11px] text-muted">
+                            Edit, add your own medicines, or ask AI to revise · Allergy &amp; safety checked
                           </div>
                         </div>
-                        <Pill tone="ok">Verify &amp; Approve</Pill>
                       </div>
+                      <div className="flex items-center gap-2">
+                        {!editingMeds && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={staffRole !== 'doctor'}
+                            onClick={openMedEditor}
+                          >
+                            Edit / Add Rx
+                          </Button>
+                        )}
+                        <Pill tone="ok">
+                          {activeEnc.suggested_medications?.some((m) => m.prescribed_by_doctor)
+                            ? 'Doctor Edited'
+                            : 'Verify & Approve'}
+                        </Pill>
+                      </div>
+                    </div>
+
+                    {rxWarnings.length > 0 && (
+                      <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+                        <div className="font-semibold">Clinical / Allergy Safety Alerts:</div>
+                        <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                          {rxWarnings.map((w, i) => (
+                            <li key={i}>{w}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {editingMeds ? (
+                      <div className="space-y-3">
+                        <div className="flex flex-col gap-2 rounded-lg border border-teal-200 bg-white p-3 sm:flex-row">
+                          <input
+                            value={rxAiPrompt}
+                            onChange={(e) => setRxAiPrompt(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && handleAiEditMeds()}
+                            placeholder="Optional: ask AI to edit Rx (e.g. 'Add Azithromycin 500 mg OD x 3 days' or 'Remove antibiotic')"
+                            className="h-9 flex-1 rounded-lg border border-teal-200 bg-[#f9fcfc] px-3 text-xs text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!rxAiPrompt.trim() || rxAiLoading}
+                            onClick={handleAiEditMeds}
+                          >
+                            {rxAiLoading ? 'Updating…' : 'AI Edit Rx'}
+                          </Button>
+                        </div>
+
+                        {draftMeds.map((med, idx) => (
+                          <div key={idx} className="space-y-2 rounded-lg border border-emerald-200 bg-white p-3 text-xs">
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              <input
+                                value={med.medicine}
+                                onChange={(e) =>
+                                  setDraftMeds((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, medicine: e.target.value } : row)),
+                                  )
+                                }
+                                placeholder="Medicine & strength (e.g. Paracetamol 650 mg)"
+                                className="h-9 rounded-lg border border-teal-200 bg-[#f9fcfc] px-3 text-xs font-semibold text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
+                              />
+                              <input
+                                value={med.dosage_frequency}
+                                onChange={(e) =>
+                                  setDraftMeds((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, dosage_frequency: e.target.value } : row)),
+                                  )
+                                }
+                                placeholder="Dosage & duration (e.g. 1 tab PO BD x 5 days)"
+                                className="h-9 rounded-lg border border-teal-200 bg-[#f9fcfc] px-3 text-xs text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
+                              />
+                            </div>
+                            <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                              <input
+                                value={med.indication}
+                                onChange={(e) =>
+                                  setDraftMeds((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, indication: e.target.value } : row)),
+                                  )
+                                }
+                                placeholder="Indication (e.g. Fever & myalgia)"
+                                className="h-9 rounded-lg border border-teal-200 bg-[#f9fcfc] px-3 text-xs text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
+                              />
+                              <input
+                                value={med.clinical_caution}
+                                onChange={(e) =>
+                                  setDraftMeds((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, clinical_caution: e.target.value } : row)),
+                                  )
+                                }
+                                placeholder="Safety / allergy note"
+                                className="h-9 rounded-lg border border-teal-200 bg-[#f9fcfc] px-3 text-xs text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setDraftMeds((prev) => prev.filter((_, i) => i !== idx))}
+                                className="h-9 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setDraftMeds((prev) => [
+                                ...prev,
+                                { medicine: '', dosage_frequency: '', indication: '', clinical_caution: '' },
+                              ])
+                            }
+                          >
+                            + Add medicine
+                          </Button>
+                          <div className="flex items-center gap-2">
+                            <Button size="sm" variant="ghost" onClick={() => setEditingMeds(false)}>
+                              Cancel
+                            </Button>
+                            <Button size="sm" disabled={rxSaving} onClick={handleSaveMeds}>
+                              {rxSaving ? 'Saving…' : 'Save prescription'}
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (activeEnc.suggested_medications?.length ?? 0) > 0 ? (
                       <div className="space-y-2">
                         {activeEnc.suggested_medications!.map((med, idx) => (
                           <div key={idx} className="rounded-lg border border-emerald-100 bg-white p-3 text-xs">
@@ -1156,11 +1354,20 @@ export default function Workspace() {
                                 <strong>Safety / Caution:</strong> {med.clinical_caution}
                               </div>
                             )}
+                            {med.guideline_ref && (
+                              <div className="mt-1 text-[11px] font-medium text-emerald-700">
+                                {med.prescribed_by_doctor ? 'Prescribed by Doctor' : 'Guideline'}: {med.guideline_ref}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="rounded-lg border border-dashed border-emerald-200 bg-white p-3 text-xs text-muted">
+                        No medications added yet. Click <strong>Edit / Add Rx</strong> to prescribe medicines.
+                      </div>
+                    )}
+                  </div>
 
                   <div className={cx('mt-5 rounded-xl p-4', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
                     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1255,12 +1462,12 @@ export default function Workspace() {
 
               {/* Right Action Column */}
               <div className="space-y-5">
-                {!selfPay ? (
+                {!selfPay && (
                   <Card className="p-6">
                     <CardHeader
                       title={`${activeEnc.insurer} Pre-Auth Checklist`}
-                      subtitle={activeEnc.tpa_audit?.rule_reference || 'IRDAI Cashless Documentation Audit'}
-                      right={auditing ? <Pill>Re-auditing on Bedrock…</Pill> : missingItems.length ? <Pill tone="alert">{missingItems.length} missing</Pill> : <Pill tone="ok">All proofs on file</Pill>}
+                      subtitle={activeEnc.tpa_audit?.rule_reference || 'Cashless Documentation Audit'}
+                      right={auditing ? <Pill>Checking…</Pill> : missingItems.length ? <Pill tone="alert">{missingItems.length} missing</Pill> : <Pill tone="ok">Complete</Pill>}
                     />
                     <ul className="space-y-2">
                       {checkedItems.map((item, idx) => (
@@ -1281,38 +1488,12 @@ export default function Workspace() {
                       ))}
                     </ul>
                   </Card>
-                ) : (
-                  <Card className="p-6">
-                    <CardHeader
-                      title="Direct OPD Billing & Clinical Sign-off"
-                      subtitle="No insurer or TPA policy attached to this encounter"
-                      right={<Pill tone="ok">Self-Pay Ready</Pill>}
-                    />
-                    <ul className="space-y-2">
-                      {(checkedItems.length
-                        ? checkedItems
-                        : ['No insurer pre-auth required (Self-Pay / Cash visit)', 'ABDM SOAP clinical note & itemized OPD settlement ready']
-                      ).map((item, idx) => (
-                        <li key={idx} className="flex items-center gap-3 rounded-xl bg-teal-50/70 px-4 py-2.5 text-sm">
-                          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-600 text-white">
-                            <Icon name="check" className="size-3.5" strokeWidth={3} />
-                          </span>
-                          <span className="font-medium text-teal-950">{item}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </Card>
                 )}
 
                 {!isSigned ? (
                   <Card className="p-6">
                     <CardHeader
                       title={selfPay ? 'Physician Clinical Sign-off' : 'Add Missing Proof & Sign Off'}
-                      subtitle={
-                        selfPay
-                          ? 'Review the structured note and approve for OPD settlement'
-                          : 'Enter or speak missing clinical proofs; Bedrock re-audits and Zespan records approval'
-                      }
                     />
                     {!selfPay && (
                       <>
@@ -1325,7 +1506,7 @@ export default function Workspace() {
                             className="h-11 flex-1 rounded-xl border border-teal-200 bg-[#f9fcfc] px-4 text-sm text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
                           />
                           <Button variant="outline" onClick={verifyAddendum} disabled={!addendum.trim() || auditing}>
-                            {auditing ? 'Auditing…' : 'Verify addendum'}
+                            {auditing ? 'Checking…' : 'Verify addendum'}
                           </Button>
                         </div>
                         {addenda.length > 0 && (
@@ -1344,15 +1525,17 @@ export default function Workspace() {
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-alert-soft px-4 py-3 text-xs text-teal-950">
                         <div className="flex items-center gap-2 font-semibold">
                           <Icon name="lock" className="size-4 text-alert" />
-                          <span>Doctor sign-off required — currently viewing as {staffRole}.</span>
+                          <span>Doctor sign-off required — currently signed in as {staffRole}.</span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setStaffRole('doctor')}
-                          className="rounded-lg bg-white px-3 py-1.5 font-semibold text-teal-900 ring-1 ring-teal-200 hover:bg-teal-50"
-                        >
-                          Switch to Attending Doctor
-                        </button>
+                        {!isGoogleAuthed && (
+                          <button
+                            type="button"
+                            onClick={() => setStaffRole('doctor')}
+                            className="rounded-lg bg-white px-3 py-1.5 font-semibold text-teal-900 ring-1 ring-teal-200 hover:bg-teal-50"
+                          >
+                            Switch to Doctor
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -1399,27 +1582,33 @@ export default function Workspace() {
                   </Card>
                 )}
 
-                <Card className="p-6 no-print">
-                  <CardHeader
-                    title="Safety, RBAC & Audit Log"
-                    subtitle="Live PostgreSQL + Zespan + Bedrock trace history for this clinic"
-                    right={<Pill tone="teal">{traces.length} events</Pill>}
-                  />
-                  <div className="max-h-56 space-y-2 overflow-y-auto">
-                    {traces.slice(0, 8).map((t) => (
-                      <div key={t.id} className="flex items-start justify-between gap-3 rounded-xl bg-[#f8fbfb] px-3.5 py-2.5 text-xs ring-1 ring-teal-100">
-                        <div>
-                          <div className="font-semibold text-teal-950">
-                            <span className="mr-2 rounded bg-teal-800 px-1.5 py-0.5 font-mono text-[10px] text-white">{t.category}</span>
-                            {t.title}
+                <div className="no-print">
+                  <button
+                    type="button"
+                    onClick={() => setAuditOpen((o) => !o)}
+                    className="text-xs font-semibold text-muted hover:text-teal-900 underline"
+                  >
+                    {auditOpen ? `Hide audit log (${traces.length})` : `View audit log (${traces.length})`}
+                  </button>
+                  {auditOpen && (
+                    <Card className="mt-3 p-5">
+                      <div className="max-h-52 space-y-2 overflow-y-auto">
+                        {traces.slice(0, 8).map((t) => (
+                          <div key={t.id} className="flex items-start justify-between gap-3 rounded-xl bg-[#f8fbfb] px-3.5 py-2.5 text-xs ring-1 ring-teal-100">
+                            <div>
+                              <div className="font-semibold text-teal-950">
+                                <span className="mr-2 rounded bg-teal-800 px-1.5 py-0.5 font-mono text-[10px] text-white">{t.category}</span>
+                                {t.title}
+                              </div>
+                              <div className="mt-0.5 text-muted">{t.detail}</div>
+                            </div>
+                            <Pill tone={t.status === 'PASS' ? 'ok' : t.status === 'ERROR' ? 'alert' : 'amber'}>{t.status}</Pill>
                           </div>
-                          <div className="mt-0.5 text-muted">{t.detail}</div>
-                        </div>
-                        <Pill tone={t.status === 'PASS' ? 'ok' : t.status === 'ERROR' ? 'alert' : 'amber'}>{t.status}</Pill>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                </Card>
+                    </Card>
+                  )}
+                </div>
               </div>
             </div>
           </div>
