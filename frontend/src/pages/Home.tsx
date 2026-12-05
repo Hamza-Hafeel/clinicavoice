@@ -74,12 +74,7 @@ function SlideSpeak({ active }: { active: boolean }) {
       <Rings className="absolute -right-32 -top-40 size-[560px] opacity-70" />
       <div className="relative mx-auto grid h-full max-w-7xl items-center gap-4 px-5 pt-24 pb-20 lg:grid-cols-[1.08fr_0.92fr] lg:px-8">
         <div className="max-w-2xl text-white">
-          <div className="animate-rise" style={{ animationDelay: '.1s' }}>
-            <Pill tone="white" className="backdrop-blur">
-              <span className="size-1.5 rounded-full bg-teal-200" /> Voice AI for Indian Hospital TPA &amp; Cashless Desks
-            </Pill>
-          </div>
-          <h1 className="mt-4 font-display leading-[0.95] tracking-tight" style={{ fontSize: 'clamp(36px, 4.4vw, 62px)' }}>
+          <h1 className="font-display leading-[0.95] tracking-tight" style={{ fontSize: 'clamp(36px, 4.4vw, 62px)' }}>
             <span className="relative block animate-rise" style={{ animationDelay: '.2s' }}>
               Voice AI for Hospital
             </span>
