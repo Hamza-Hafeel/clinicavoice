@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from bedrock_engine import analyze_clinical_transcript
+from bedrock_engine import analyze_clinical_transcript, record_physician_signoff_span
 from tpa_rules import fresh_seed_map
 
 ENV_PATH = os.path.join(os.path.dirname(__file__), ".env")
@@ -249,6 +249,7 @@ def _apply_bedrock_analysis(encounter: dict[str, Any], intake_text: str, doctor_
         doctor_dictation=doctor_text,
         existing_tpa_context=extra_ctx,
         use_smart_model=use_smart_model,
+        encounter_id=encounter["id"],
     )
     meta = result.get("_meta", {})
     soap = result.get("soap", {})
@@ -380,7 +381,8 @@ def signoff_encounter(encounter_id: str, body: SignOffBody) -> dict[str, Any]:
     enc["guardrails"]["checks"] = [
         c for c in enc["guardrails"]["checks"] if c["rule"] != "Doctor Sign-Off Lock"
     ] + [{"rule": "Doctor Sign-Off Lock", "status": "PASS", "detail": f"Approved by {body.doctor_name}"}]
-    _log_trace("EASE_COMPLIANCE", f"Physician Sign-Off Completed ({encounter_id})", f"Locked by {body.doctor_name} · Ready for ABDM/TPA export", "PASS", encounter_id)
+    record_physician_signoff_span(encounter_id, body.doctor_name)
+    _log_trace("EASE_COMPLIANCE", f"Physician Sign-Off Completed ({encounter_id})", f"Locked by {body.doctor_name} · Human-in-loop span sent to Zespan", "PASS", encounter_id)
     return enc
 
 

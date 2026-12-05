@@ -1,14 +1,34 @@
-"""AWS Bedrock (via OpenRouter Claude) clinical structuring, TPA audit & Zespan-style guardrail engine."""
+"""AWS Bedrock (via OpenRouter Claude) clinical structuring, TPA audit & Zespan observability engine."""
 
 from __future__ import annotations
 import json
 import os
 import re
+from contextlib import nullcontext
 from typing import Any
 from dotenv import load_dotenv
 from openai import OpenAI
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+
+_zespan_client = None
+try:
+    import zespan
+
+    zsp_key = os.getenv("ZESPAN_API_KEY", "").strip()
+    zsp_pid = os.getenv("ZESPAN_PROJECT_ID", "").strip()
+    if zsp_key and zsp_pid:
+        _zespan_client = zespan.init(
+            api_key=zsp_key,
+            project_id=zsp_pid,
+            environment=os.getenv("ZESPAN_ENV", "development"),
+            redact_pii=True,
+            guardrail_spans=True,
+            autopatch=True,
+        )
+        zespan.patch_openai(guardrails={"pre": True, "post": True})
+except Exception:
+    zespan = None  # type: ignore
 
 AUDIT_TOOL = {
     "type": "function",
@@ -111,18 +131,34 @@ def _extract_json(raw: str) -> dict[str, Any]:
     return obj
 
 
+def record_physician_signoff_span(encounter_id: str, doctor_name: str) -> None:
+    """Emits a human-in-the-loop approval span to Zespan when physician signs off."""
+    if zespan and _zespan_client is not None:
+        try:
+            zespan.record_approval(
+                kind="physician_clinical_signoff",
+                outcome="approved",
+                actor_role="attending_physician",
+                ref=f"{encounter_id}:{doctor_name}",
+            )
+            _zespan_client.flush()
+        except Exception:
+            pass
+
+
 def analyze_clinical_transcript(
     insurer: str,
     intake_transcript: str,
     doctor_dictation: str,
     existing_tpa_context: str = "",
     use_smart_model: bool = False,
+    encounter_id: str = "OPD-SESSION",
 ) -> dict[str, Any]:
     """
-    Runs AWS Bedrock (Claude Haiku 5.5 fast / Sonnet 5.5 smart) via schema-enforced tool calling to:
+    Runs AWS Bedrock (Claude Haiku 5.5 fast / Sonnet 5.5 smart) wrapped with Zespan observability:
     1) Structure ABDM/FHIR-ready SOAP note & ICD-10 hints,
     2) Audit the note against Indian TPA cashless checklists (denial risk + missing proof),
-    3) Output Zespan-compatible guardrail flags & a crisp spoken follow-up prompt.
+    3) Output guardrail flags & a crisp spoken follow-up prompt.
     """
     masked_intake, red_1 = redact_pii_preview(intake_transcript or "")
     masked_doc, red_2 = redact_pii_preview(doctor_dictation or "")
@@ -152,18 +188,43 @@ def analyze_clinical_transcript(
         f"Doctor Dictation & Addenda:\n{masked_doc or 'Not provided yet.'}"
     )
 
-    client = _get_client()
-    completion = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        tools=[AUDIT_TOOL],
-        tool_choice={"type": "function", "function": {"name": "emit_clinical_audit"}},
-        temperature=0.1,
-        max_tokens=1600,
+    trace_ctx = (
+        zespan.with_zespan_trace(
+            session_id=encounter_id,
+            tags={"insurer": insurer or "Star Health", "app": "ClinicaVoice"},
+        )
+        if zespan and _zespan_client is not None
+        else nullcontext()
     )
+    agent_ctx = (
+        zespan.with_agent(
+            name="ClinicaVoice-PreAuth-Auditor",
+            role="clinical_tpa_guardrail",
+        )
+        if zespan and _zespan_client is not None
+        else nullcontext()
+    )
+
+    client = _get_client()
+    with trace_ctx:
+        with agent_ctx:
+            completion = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                tools=[AUDIT_TOOL],
+                tool_choice={"type": "function", "function": {"name": "emit_clinical_audit"}},
+                temperature=0.1,
+                max_tokens=1600,
+            )
+
+    if zespan and _zespan_client is not None:
+        try:
+            _zespan_client.flush()
+        except Exception:
+            pass
 
     msg = completion.choices[0].message
     if msg.tool_calls:
@@ -186,6 +247,7 @@ def analyze_clinical_transcript(
     parsed["_meta"] = {
         "model": completion.model or model,
         "pii_redactions": red_1 + red_2,
+        "zespan_traced": _zespan_client is not None,
         "usage": {
             "prompt_tokens": getattr(completion.usage, "prompt_tokens", 0),
             "completion_tokens": getattr(completion.usage, "completion_tokens", 0),
