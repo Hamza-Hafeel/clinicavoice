@@ -10,6 +10,7 @@ import {
   createEncounter,
   fetchAuthMe,
   fetchClinics,
+  fetchEncounterPdfBlob,
   fetchEncounters,
   fetchHealth,
   inviteClinicMember,
@@ -565,6 +566,26 @@ export default function Workspace() {
     setListening(false)
     setAddenda([])
     setNotice('Encounter reset cleanly to baseline')
+  }
+
+  const downloadPdf = async (inline = false) => {
+    if (!activeEnc) return
+    try {
+      const blob = await fetchEncounterPdfBlob(activeEnc.id, activeClinicId, staffRole)
+      const url = URL.createObjectURL(blob)
+      if (inline) {
+        window.open(url, '_blank', 'noopener,noreferrer')
+        setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      } else {
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `${activeEnc.id}-clinicavoice-packet.pdf`
+        a.click()
+        URL.revokeObjectURL(url)
+      }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'PDF generation failed')
+    }
   }
 
   const downloadFhir = () => {
@@ -1631,10 +1652,13 @@ export default function Workspace() {
                         </p>
                       </div>
                       <div className="no-print flex flex-wrap gap-2">
-                        <Button variant="outline" size="sm" onClick={() => window.print()}>
-                          <Icon name="printer" className="size-4" /> Print Packet
+                        <Button size="sm" onClick={() => downloadPdf(false)}>
+                          <Icon name="doc" className="size-4" /> Download PDF
                         </Button>
-                        <Button size="sm" onClick={downloadFhir}>
+                        <Button variant="outline" size="sm" onClick={() => downloadPdf(true)}>
+                          <Icon name="printer" className="size-4" /> View / Print PDF
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={downloadFhir}>
                           <Icon name="doc" className="size-4" /> Export FHIR R4
                         </Button>
                       </div>

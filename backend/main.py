@@ -17,12 +17,13 @@ import httpx
 from dotenv import load_dotenv, set_key
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 import db
 from bedrock_engine import ai_edit_medications, analyze_clinical_transcript, is_self_pay, record_physician_signoff_span
 from clinical_formulary import check_doctor_medications_advisory
+from pdf_generator import build_encounter_pdf
 from tpa_rules import fresh_seed_map
 
 ENV_PATH = os.path.join(os.path.dirname(__file__), ".env")
@@ -910,6 +911,22 @@ def send_encounter_to_billing(encounter_id: str, request: Request) -> dict[str, 
         clinic_id=enc.get("clinic_id"),
     )
     return enc
+
+
+@app.get("/api/encounters/{encounter_id}/packet.pdf")
+def download_encounter_pdf(encounter_id: str, request: Request, inline: bool = Query(default=False)) -> Response:
+    enc = db.get_encounter(encounter_id)
+    if not enc:
+        raise HTTPException(status_code=404, detail="Encounter not found")
+    _check_clinic_scope(request, enc)
+    clinic = db.get_clinic(enc.get("clinic_id", "coastalcare"))
+    pdf_bytes = build_encounter_pdf(enc, clinic)
+    disp = "inline" if inline else "attachment"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{disp}; filename="{encounter_id}-clinicavoice-packet.pdf"'},
+    )
 
 
 @app.post("/api/voice/start-call")

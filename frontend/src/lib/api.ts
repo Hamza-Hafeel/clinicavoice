@@ -303,6 +303,17 @@ export function aiEditEncounterMedications(
   )
 }
 
+export async function fetchEncounterPdfBlob(encounterId: string, clinicId = 'coastalcare', role: StaffRole = 'doctor') {
+  const res = await fetch(`/api/encounters/${encodeURIComponent(encounterId)}/packet.pdf`, {
+    credentials: 'include',
+    headers: { 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
+  })
+  if (!res.ok) {
+    throw new Error(`PDF export failed (${res.status})`)
+  }
+  return res.blob()
+}
+
 export function resetEncounter(encounterId: string, clinicId = 'coastalcare', role: StaffRole = 'doctor') {
   return reqJson<Encounter>(`/api/encounters/${encodeURIComponent(encounterId)}/reset`, {
     method: 'POST',
