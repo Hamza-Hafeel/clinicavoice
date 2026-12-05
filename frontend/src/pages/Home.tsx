@@ -678,8 +678,16 @@ function Footer() {
     <footer className="bg-teal-950 px-5 py-12 text-teal-100 lg:px-8">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-6">
         <Logo light />
-        <p className="text-sm">Built for Indian Tier-2 & Tier-3 clinics · DPDP Act 2023 · ABDM FHIR R4</p>
-        <p className="text-sm">© {new Date().getFullYear()} ClinicaVoice</p>
+        <p className="text-sm">Built for Indian Tier-2 &amp; Tier-3 clinics · DPDP Act 2023 · ABDM FHIR R4</p>
+        <div className="flex flex-wrap items-center gap-5 text-sm">
+          <a href="/privacy" className="hover:text-white underline-offset-4 hover:underline">
+            Privacy Policy
+          </a>
+          <a href="/terms" className="hover:text-white underline-offset-4 hover:underline">
+            Terms of Service
+          </a>
+          <span>© {new Date().getFullYear()} ClinicaVoice</span>
+        </div>
       </div>
     </footer>
   )

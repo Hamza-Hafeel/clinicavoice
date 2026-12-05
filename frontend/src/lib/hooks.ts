@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-export type Route = 'home' | 'app'
+export type Route = 'home' | 'app' | 'privacy' | 'terms'
 
 export function readInitialStep(): 0 | 1 | 2 {
   const path = window.location.pathname
@@ -13,6 +13,8 @@ export function readInitialStep(): 0 | 1 | 2 {
 function readRoute(): Route {
   const path = window.location.pathname
   const hash = window.location.hash
+  if (path.startsWith('/privacy') || hash.startsWith('#/privacy')) return 'privacy'
+  if (path.startsWith('/terms') || hash.startsWith('#/terms')) return 'terms'
   if (
     hash.startsWith('#/app') ||
     hash.startsWith('#/patient') ||
