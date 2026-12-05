@@ -543,17 +543,29 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
 
     return {
         "system_prompt": system_prompt,
+        "model_type": "standard",
         "first_message": first_message,
-        "stt_config": {"provider": "sarvam", "config": {"model": "saaras:v4", "language": lang}},
+        "uninterruptible_greeting": False,
+        "stt_config": {"provider": "sarvam", "config": {"model": "saaras:v3", "language": lang}},
         "llm_config": {"provider": "bedrock", "config": {"model": "global.anthropic.claude-haiku-4-5-20251001-v1:0", "temperature": 0.2}},
-        "tts_config": {"provider": "sarvam", "config": {"model": "bulbul:v3", "voice": "ishita_en_medical", "language": "en-IN"}},
+        "tts_config": {"provider": "sarvam", "config": {"model": "bulbul:v3", "target_language_code": "en-IN", "speaker": "shubh"}},
         "tools": tools,
-        "thinking_sound": True,
-        "background_sound": False,
-        "max_call_duration": 480,
-        "max_silence_seconds": 60,
-        "call_event_webhook": {"webhook_url": f"{public_base}/api/voice/events{secret_q}"},
-        "metadata": {"encounter_id": enc_id, "mode": mode},
+        "vad_config": {
+            "min_silence_duration": 0.55,
+            "activation_threshold": 0.55,
+            "min_speech_duration": 0.05,
+            "prefix_padding_duration": 0.5,
+            "min_endpointing_delay": 0.3,
+            "max_endpointing_delay": 1.5,
+            "min_interruption_duration": 0.5,
+            "min_interruption_words": 0,
+            "resume_false_interruption": True,
+            "false_interruption_timeout": 0.9,
+        },
+        "call_event_webhook": {
+            "webhook_url": f"{public_base}/api/voice/events{secret_q}",
+            "call_events": ["room_started", "room_finished", "participant_joined", "participant_left"],
+        },
     }
 
 

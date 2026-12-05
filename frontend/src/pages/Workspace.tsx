@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Room, RoomEvent, Track } from 'livekit-client'
+import { HeyKoalaCall, type CallStatus, type TranscriptSegment } from '@heykoalaai/client'
 import { Button, Icon, Kicker, Logo, Pill, PlusMark, ReadinessRing, Rings, Seal, Swoosh, WaveBars, cx } from '../components/ui'
 import { ClaimScene, KioskScene, ScribeScene } from '../components/scenes'
 import { initialResolved, inr, intakeFields, intakeScript, proofs, type ProofId } from '../data/demo'
@@ -93,6 +93,8 @@ export default function Workspace() {
   const [lines, setLines] = useState(0)
   const [listening, setListening] = useState(false)
   const [liveCallState, setLiveCallState] = useState<'idle' | 'connecting' | 'live'>('idle')
+  const [agentStatus, setAgentStatus] = useState<CallStatus>('idle')
+  const [liveSegments, setLiveSegments] = useState<TranscriptSegment[]>([])
   const [activeRoom, setActiveRoom] = useState('')
   const [dictation, setDictation] = useState('')
   const [dictating, setDictating] = useState(false)
@@ -106,8 +108,7 @@ export default function Workspace() {
   const [navOpen, setNavOpen] = useState(false)
 
   const recRef = useRef<SpeechRec | null>(null)
-  const roomRef = useRef<Room | null>(null)
-  const audioContainerRef = useRef<HTMLDivElement | null>(null)
+  const koalaRef = useRef<HeyKoalaCall | null>(null)
 
   const refreshAll = useCallback(async () => {
     try {
@@ -144,7 +145,7 @@ export default function Workspace() {
 
   useEffect(() => {
     return () => {
-      roomRef.current?.disconnect()
+      koalaRef.current?.end()
       recRef.current?.stop()
     }
   }, [])
@@ -180,6 +181,8 @@ export default function Workspace() {
   const startLiveHeyKoalaCall = async (mode: 'patient_intake' | 'doctor_scribe') => {
     if (!activeEnc) return
     setLiveCallState('connecting')
+    setAgentStatus('connecting')
+    setLiveSegments([])
     try {
       const res = await startVoiceSession({
         encounter_id: activeEnc.id,
@@ -190,52 +193,61 @@ export default function Workspace() {
       setActiveRoom(res.room_name)
       await refreshAll()
 
-      if (!res.has_livekit_url || !res.livekit_url) {
-        setLiveCallState('idle')
-        if (mode === 'doctor_scribe') toggleDictate()
-        else setListening(true)
-        setNotice(`Hey Koala room ${res.room_name} dispatched · local mic active`)
-        return
-      }
+      const call = new HeyKoalaCall()
+      koalaRef.current = call
 
-      const room = new Room({ adaptiveStream: true, dynacast: true })
-      roomRef.current = room
-      room.on(RoomEvent.TrackSubscribed, (track) => {
-        if (track.kind === Track.Kind.Audio && audioContainerRef.current) {
-          const el = track.attach()
-          el.autoplay = true
-          audioContainerRef.current.appendChild(el)
+      call.on('status', (s) => {
+        setAgentStatus(s)
+        if (s === 'listening' || s === 'thinking' || s === 'speaking') {
+          setLiveCallState('live')
+        } else if (s === 'ended') {
+          setLiveCallState('idle')
+          refreshAll()
         }
       })
-      room.on(RoomEvent.TrackUnsubscribed, (track) => {
-        track.detach().forEach((el) => el.remove())
+
+      call.on('transcript', (seg) => {
+        setLiveSegments((prev) => {
+          const idx = prev.findIndex((x) => x.id === seg.id)
+          if (idx === -1) return [...prev, seg]
+          const next = [...prev]
+          next[idx] = seg
+          return next
+        })
+        if (mode === 'doctor_scribe' && seg.final && seg.speaker === 'user' && seg.text.trim()) {
+          setDictation((prev) => `${prev.trim()} ${seg.text.trim()}`.trim())
+        }
       })
-      room.on(RoomEvent.Disconnected, () => {
+
+      call.on('error', (err) => {
         setLiveCallState('idle')
+        setAgentStatus('idle')
+        setNotice(err.message || 'Hey Koala audio connection error')
+      })
+
+      call.on('ended', () => {
+        setLiveCallState('idle')
+        setAgentStatus('ended')
         refreshAll()
       })
 
-      await room.connect(res.livekit_url, res.token)
-      await room.localParticipant.setMicrophoneEnabled(true, {
-        noiseSuppression: false, // Per Hey Koala docs: avoid double-filtering with krisp_viva
-        echoCancellation: true,
-        autoGainControl: true,
-      })
+      await call.start({ token: res.token })
       setLiveCallState('live')
-      setNotice(`Connected to live Hey Koala voice session (${res.room_name})`)
+      setNotice(`Connected live to Hey Koala (${res.room_name})`)
     } catch (err) {
       setLiveCallState('idle')
+      setAgentStatus('idle')
       setNotice(err instanceof Error ? err.message : 'Failed to start voice call')
     }
   }
 
   const stopLiveHeyKoalaCall = async () => {
-    if (roomRef.current) {
-      await roomRef.current.disconnect()
-      roomRef.current = null
+    if (koalaRef.current) {
+      await koalaRef.current.end()
+      koalaRef.current = null
     }
-    if (audioContainerRef.current) audioContainerRef.current.innerHTML = ''
     setLiveCallState('idle')
+    setAgentStatus('ended')
     refreshAll()
   }
 
@@ -499,7 +511,6 @@ export default function Workspace() {
 
   return (
     <div className="min-h-screen bg-teal-50 md:pl-[272px]">
-      <div ref={audioContainerRef} className="hidden" />
       <aside className="no-print fixed inset-y-0 left-0 z-40 hidden w-[272px] md:block">{sidebar}</aside>
       {navOpen && (
         <div className="no-print fixed inset-0 z-50 md:hidden">
@@ -527,7 +538,7 @@ export default function Workspace() {
           </div>
           <div className="ml-auto flex items-center gap-2">
             <Pill tone={health?.voice_ready && health?.ai_ready ? 'white' : 'amber'} className="hidden sm:inline-flex">
-              {health?.livekit_url_configured ? 'Voice & AI Live' : 'Bedrock & Zespan Live'}
+              {liveCallState === 'live' ? `Voice: ${agentStatus}` : 'Hey Koala · Bedrock · Zespan'}
             </Pill>
             <Pill tone="white" className="hidden md:inline-flex">
               CoastalCare OPD · Mangaluru
@@ -612,21 +623,36 @@ export default function Workspace() {
                 </Button>
               </div>
               <div className="mt-5 max-h-80 space-y-3 overflow-y-auto" aria-live="polite">
-                {lines === 0 && !activeEnc?.intake?.transcript && (
-                  <p className="rounded-2xl bg-teal-50 p-6 text-center text-muted">The live transcript and verbal consent will appear here.</p>
-                )}
-                {intakeScript.slice(0, lines).map((l, i) => (
-                  <div key={i} className={cx('flex animate-rise', l.who === 'patient' && 'justify-end')}>
-                    <div className={cx('max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-snug', l.who === 'agent' ? 'rounded-tl-md bg-teal-50 text-teal-950' : 'rounded-tr-md bg-teal-700 text-white')}>
-                      <div className={cx('mb-0.5 text-[11px] font-semibold uppercase tracking-wider', l.who === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
-                        {l.who === 'agent' ? 'Voice agent' : activeEnc?.patient_name || 'Patient'}
+                {liveSegments.length > 0 ? (
+                  liveSegments.map((seg) => (
+                    <div key={seg.id} className={cx('flex animate-rise', seg.speaker === 'user' && 'justify-end')}>
+                      <div className={cx('max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-snug', seg.speaker === 'agent' ? 'rounded-tl-md bg-teal-50 text-teal-950' : 'rounded-tr-md bg-teal-700 text-white')}>
+                        <div className={cx('mb-0.5 text-[11px] font-semibold uppercase tracking-wider', seg.speaker === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
+                          {seg.speaker === 'agent' ? 'Hey Koala Agent' : activeEnc?.patient_name || 'Patient'}
+                        </div>
+                        {seg.text}
                       </div>
-                      {l.text}
                     </div>
-                  </div>
-                ))}
-                {activeEnc?.intake?.transcript && lines === 0 && (
-                  <div className="rounded-2xl bg-teal-50 p-4 text-sm text-teal-950">{activeEnc.intake.transcript}</div>
+                  ))
+                ) : (
+                  <>
+                    {lines === 0 && !activeEnc?.intake?.transcript && (
+                      <p className="rounded-2xl bg-teal-50 p-6 text-center text-muted">The live transcript and verbal consent will appear here.</p>
+                    )}
+                    {intakeScript.slice(0, lines).map((l, i) => (
+                      <div key={i} className={cx('flex animate-rise', l.who === 'patient' && 'justify-end')}>
+                        <div className={cx('max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-snug', l.who === 'agent' ? 'rounded-tl-md bg-teal-50 text-teal-950' : 'rounded-tr-md bg-teal-700 text-white')}>
+                          <div className={cx('mb-0.5 text-[11px] font-semibold uppercase tracking-wider', l.who === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
+                            {l.who === 'agent' ? 'Voice agent' : activeEnc?.patient_name || 'Patient'}
+                          </div>
+                          {l.text}
+                        </div>
+                      </div>
+                    ))}
+                    {activeEnc?.intake?.transcript && lines === 0 && (
+                      <div className="rounded-2xl bg-teal-50 p-4 text-sm text-teal-950">{activeEnc.intake.transcript}</div>
+                    )}
+                  </>
                 )}
               </div>
             </Panel>

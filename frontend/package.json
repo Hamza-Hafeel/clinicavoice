@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "livekit-client": "^2.13.3",
+    "@heykoalaai/client": "^0.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
