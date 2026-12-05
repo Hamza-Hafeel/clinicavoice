@@ -34,6 +34,15 @@ function Header() {
           ))}
         </nav>
         <div className="flex items-center gap-2">
+          <a
+            href="/#/login"
+            className={cx(
+              'hidden sm:inline-flex h-9 sm:h-10 items-center rounded-full px-3.5 text-xs sm:text-sm font-semibold transition',
+              solid ? 'text-teal-900 hover:bg-teal-50' : 'text-white/90 hover:bg-white/15',
+            )}
+          >
+            Sign in
+          </a>
           <LinkButton href="#/app" variant={solid ? 'primary' : 'white'} size="sm" className="h-9 sm:h-10 px-3.5 sm:px-5 text-xs sm:text-sm whitespace-nowrap shrink-0">
             Open workspace <Icon name="arrow" className="size-3.5 sm:size-4" />
           </LinkButton>

@@ -100,6 +100,26 @@ def get_seed_encounters() -> list[dict]:
                 {"code": "A97.1", "description": "Dengue with warning signs"},
                 {"code": "R11.2", "description": "Nausea with vomiting"},
             ],
+            "suggested_medications": [
+                {
+                    "medicine": "Paracetamol 650 mg Tablet (or IV 1 g if unable to tolerate orally)",
+                    "dosage_frequency": "1 tab PO every 6–8h PRN for fever >=100°F (max 3 g/day)",
+                    "indication": "Antipyretic & myalgia relief in suspected acute dengue fever",
+                    "clinical_caution": "Strictly avoid NSAIDs (Ibuprofen, Diclofenac, Aspirin) due to thrombocytopenia (74,000/cumm) bleeding risk.",
+                },
+                {
+                    "medicine": "Ondansetron 4 mg IV / ODT",
+                    "dosage_frequency": "4 mg IV q8h PRN nausea/vomiting",
+                    "indication": "Control persistent emesis to enable fluid intake",
+                    "clinical_caution": "Check QTc if given with other QT-prolonging agents; no reported allergies.",
+                },
+                {
+                    "medicine": "Ringer's Lactate (IV Fluid) + Oral Rehydration Salts (ORS)",
+                    "dosage_frequency": "IV RL titrated per vitals & urine output + oral sips as tolerated",
+                    "indication": "Prevent hypovolemia & hemoconcentration in dengue with warning signs",
+                    "clinical_caution": "Monitor BP, pulse, hematocrit, and input-output closely to avoid fluid overload.",
+                },
+            ],
             "tpa_audit": {
                 "claim_readiness_pct": 45,
                 "denial_risk_pct": 55,
@@ -173,6 +193,20 @@ def get_seed_encounters() -> list[dict]:
             "icd_codes": [
                 {"code": "M23.2", "description": "Derangement of meniscus due to old tear or injury"},
             ],
+            "suggested_medications": [
+                {
+                    "medicine": "Paracetamol 650 mg + Tramadol 37.5 mg (or Etoricoxib 60 mg if GI/renal safe)",
+                    "dosage_frequency": "1 tab PO BD after food for 5–7 days PRN pain",
+                    "indication": "Pre-operative analgesia for Grade III medial meniscus tear",
+                    "clinical_caution": "Sulfa drug allergy noted — Sulfa-free analgesic selected (avoid Celecoxib/sulfonamide derivatives).",
+                },
+                {
+                    "medicine": "Pantoprazole 40 mg Tablet",
+                    "dosage_frequency": "1 tab PO OD before breakfast while on analgesics",
+                    "indication": "Gastric mucosal protection",
+                    "clinical_caution": "Verify renal baseline and pre-anesthesia NPO instructions prior to arthroscopy.",
+                },
+            ],
             "tpa_audit": {
                 "claim_readiness_pct": 50,
                 "denial_risk_pct": 50,
@@ -243,6 +277,20 @@ def get_seed_encounters() -> list[dict]:
             },
             "icd_codes": [
                 {"code": "K35.80", "description": "Acute appendicitis"},
+            ],
+            "suggested_medications": [
+                {
+                    "medicine": "Ceftriaxone 1 g IV + Metronidazole 500 mg IV",
+                    "dosage_frequency": "Ceftriaxone 1 g IV q12h + Metronidazole 500 mg IV q8h peri-operatively",
+                    "indication": "Gram-negative and anaerobic coverage for acute appendicitis",
+                    "clinical_caution": "Confirm no beta-lactam allergy prior to first IV dose; keep patient NPO.",
+                },
+                {
+                    "medicine": "Paracetamol 1 g IV Infusion",
+                    "dosage_frequency": "1 g IV over 15 min q8h PRN pain/fever",
+                    "indication": "Pre/post-op analgesia and antipyresis while NPO",
+                    "clinical_caution": "Avoid oral medications while NPO for emergency laparoscopic surgery.",
+                },
             ],
             "tpa_audit": {
                 "claim_readiness_pct": 97,

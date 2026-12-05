@@ -102,6 +102,28 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_traces_clinic_seq ON traces (clinic_id, seq DESC)
             """
         )
+        c.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                email TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                picture TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        c.execute(
+            """
+            CREATE TABLE IF NOT EXISTS clinic_members (
+                email TEXT PRIMARY KEY,
+                clinic_id TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'doctor',
+                staff_name TEXT NOT NULL DEFAULT '',
+                invited_by TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
 
         existing_clinics = c.execute("SELECT COUNT(*) AS cnt FROM clinics").fetchone()["cnt"]
         if existing_clinics == 0:
@@ -259,3 +281,65 @@ def list_traces(clinic_id: str | None = None, limit: int = 35) -> list[dict[str,
                 (limit,),
             ).fetchall()
         return [_decode_json(r["data_json"]) for r in rows]
+
+
+def upsert_user(email: str, name: str, picture: str = "") -> dict[str, Any]:
+    norm = email.strip().lower()
+    with _conn() as c:
+        c.execute(
+            """
+            INSERT INTO users (email, name, picture)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (email) DO UPDATE SET
+                name = EXCLUDED.name,
+                picture = EXCLUDED.picture
+            """,
+            (norm, name.strip() or norm, picture),
+        )
+        c.commit()
+    return {"email": norm, "name": name.strip() or norm, "picture": picture}
+
+
+def get_membership(email: str) -> dict[str, Any] | None:
+    norm = email.strip().lower()
+    with _conn() as c:
+        row = c.execute(
+            "SELECT email, clinic_id, role, staff_name, invited_by FROM clinic_members WHERE email = %s",
+            (norm,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def assign_membership(email: str, clinic_id: str, role: str = "doctor", staff_name: str = "", invited_by: str = "") -> dict[str, Any]:
+    norm = email.strip().lower()
+    clean_role = role if role in {"doctor", "billing", "reception"} else "doctor"
+    with _conn() as c:
+        c.execute(
+            """
+            INSERT INTO clinic_members (email, clinic_id, role, staff_name, invited_by)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (email) DO UPDATE SET
+                clinic_id = EXCLUDED.clinic_id,
+                role = EXCLUDED.role,
+                staff_name = EXCLUDED.staff_name,
+                invited_by = EXCLUDED.invited_by
+            """,
+            (norm, clinic_id, clean_role, staff_name.strip() or norm, invited_by),
+        )
+        c.commit()
+    return {"email": norm, "clinic_id": clinic_id, "role": clean_role, "staff_name": staff_name.strip() or norm}
+
+
+def list_clinic_members(clinic_id: str) -> list[dict[str, Any]]:
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT email, clinic_id, role, staff_name, created_at FROM clinic_members WHERE clinic_id = %s ORDER BY created_at ASC",
+            (clinic_id,),
+        ).fetchall()
+        out = []
+        for r in rows:
+            item = dict(r)
+            if item.get("created_at"):
+                item["created_at"] = item["created_at"].isoformat()
+            out.append(item)
+        return out

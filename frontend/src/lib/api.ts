@@ -43,6 +43,12 @@ export type Encounter = {
     plan: string
   }
   icd_codes: Array<{ code: string; description: string }>
+  suggested_medications?: Array<{
+    medicine: string
+    dosage_frequency: string
+    indication: string
+    clinical_caution: string
+  }>
   tpa_audit: {
     claim_readiness_pct: number
     denial_risk_pct: number
@@ -78,6 +84,30 @@ export type TraceEvent = {
   model?: string | null
 }
 
+export type AuthUser = {
+  auth_mode: string
+  email: string
+  name: string
+  picture: string
+  clinic_id: string | null
+  role: StaffRole
+  staff_name: string
+}
+
+export type AuthSession = {
+  authenticated: boolean
+  google_oauth_ready: boolean
+  user: AuthUser | null
+}
+
+export type ClinicMember = {
+  email: string
+  clinic_id: string
+  role: StaffRole
+  staff_name: string
+  created_at?: string
+}
+
 export type HealthState = {
   status: string
   service: string
@@ -95,12 +125,33 @@ export function isSelfPayInsurer(insurer?: string | null): boolean {
 }
 
 async function reqJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init)
+  const res = await fetch(url, { credentials: 'include', ...init })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     throw new Error((data as { detail?: string }).detail || `Request failed (${res.status})`)
   }
   return data as T
+}
+
+export function fetchAuthMe() {
+  return reqJson<AuthSession>('/api/auth/me')
+}
+
+export function logoutAuth() {
+  return reqJson<{ status: string }>('/api/auth/logout', { method: 'POST' })
+}
+
+export function fetchClinicMembers(clinicId?: string) {
+  const q = clinicId ? `?clinic_id=${encodeURIComponent(clinicId)}` : ''
+  return reqJson<{ members: ClinicMember[] }>(`/api/clinics/members${q}`)
+}
+
+export function inviteClinicMember(body: { email: string; role: StaffRole; staff_name: string; clinic_id?: string }) {
+  return reqJson<ClinicMember>('/api/clinics/members', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
 }
 
 export function fetchHealth() {
@@ -194,6 +245,13 @@ export function signOffEncounter(
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
     body: JSON.stringify({ doctor_name }),
+  })
+}
+
+export function sendEncounterForBilling(encounterId: string, clinicId = 'coastalcare', role: StaffRole = 'doctor') {
+  return reqJson<Encounter>(`/api/encounters/${encodeURIComponent(encounterId)}/send-billing`, {
+    method: 'POST',
+    headers: { 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
   })
 }
 

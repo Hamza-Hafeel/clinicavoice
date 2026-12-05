@@ -1,0 +1,216 @@
+import { useEffect, useState } from 'react'
+import { Button, Icon, Logo, Pill } from '../components/ui'
+import { createClinic, fetchAuthMe, logoutAuth, type AuthSession } from '../lib/api'
+
+function GoogleIcon() {
+  return (
+    <svg className="size-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+      <path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.1.74-2.5 1.18-4.22 1.18-3.24 0-5.99-2.19-6.97-5.13H1.02v3.14C3.03 21.18 7.21 24 12 24Z" />
+      <path fill="#FBBC05" d="M5.03 14.04A7.2 7.2 0 0 1 4.65 12c0-.7.13-1.4.38-2.04V6.82H1.02A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.02 5.18l4.01-3.14Z" />
+      <path fill="#EA4335" d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.03 2.82 1.02 6.82l4.01 3.14c.98-2.94 3.73-5.21 6.97-5.21Z" />
+    </svg>
+  )
+}
+
+export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboarding' }) {
+  const [auth, setAuth] = useState<AuthSession | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const [clinicName, setClinicName] = useState('')
+  const [city, setCity] = useState('Mangaluru')
+  const [doctor, setDoctor] = useState('')
+  const [billing, setBilling] = useState('TPA Billing Desk')
+  const [lang, setLang] = useState('Kannada')
+  const [saving, setSaving] = useState(false)
+  const [errMsg, setErrMsg] = useState<string | null>(() => {
+    const hash = window.location.hash
+    const q = hash.includes('?') ? new URLSearchParams(hash.split('?')[1]) : null
+    return q?.get('error') || null
+  })
+
+  useEffect(() => {
+    fetchAuthMe()
+      .then((res) => {
+        setAuth(res)
+        if (res.user?.name && !doctor) setDoctor(res.user.name)
+        if (res.authenticated && res.user?.clinic_id) {
+          window.location.hash = '#/app'
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const submitOnboarding = async () => {
+    if (!clinicName.trim()) return
+    setSaving(true)
+    setErrMsg(null)
+    try {
+      await createClinic({
+        name: clinicName.trim(),
+        city,
+        attending_doctor: doctor.trim() || auth?.user?.name || 'Attending Physician',
+        billing_officer: billing.trim() || 'TPA Desk',
+        default_language: lang,
+      })
+      window.location.hash = '#/app'
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Unable to create workspace')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleLogout = async () => {
+    await logoutAuth()
+    setAuth({ authenticated: false, google_oauth_ready: true, user: null })
+    window.location.hash = '#/login'
+  }
+
+  const showOnboarding = mode === 'onboarding' || (auth?.authenticated && !auth.user?.clinic_id)
+  const field =
+    'mt-1.5 h-10 w-full rounded-xl border border-teal-200 bg-[#f9fcfc] px-3.5 text-sm text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500'
+
+  return (
+    <div className="flex min-h-screen flex-col justify-between bg-[#f2f7f7] px-5 py-8 text-teal-950">
+      <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
+        <a href="/" aria-label="ClinicaVoice Home">
+          <Logo />
+        </a>
+        <a href="/#/app" className="text-xs font-semibold text-teal-800 hover:underline">
+          Launch Judge Demo →
+        </a>
+      </div>
+
+      <div className="mx-auto my-8 w-full max-w-md overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-sm">
+        <div className="border-b border-teal-100 bg-[#074448] px-7 py-6 text-white">
+          <Pill tone="white">{showOnboarding ? 'Step 2 · New Clinic Setup' : 'Multi-Tenant Clinic Access'}</Pill>
+          <h1 className="mt-3 font-display text-3xl leading-tight">
+            {showOnboarding ? 'Create your clinic workspace' : 'Sign in to ClinicaVoice'}
+          </h1>
+          <p className="mt-1.5 text-xs text-teal-100/90">
+            {showOnboarding
+              ? 'Each hospital gets its own isolated PostgreSQL patient queue, RBAC roles, and audit log.'
+              : 'Doctors, billing officers, and receptionists sign in with Google to open their private clinic dashboard.'}
+          </p>
+        </div>
+
+        <div className="p-7">
+          {errMsg && (
+            <div className="mb-4 rounded-xl bg-alert-soft px-4 py-3 text-xs font-medium text-[#9f2f21]">
+              Sign-in notice: {errMsg === 'access_denied' ? 'Access cancelled or account not added as an OAuth test user yet.' : errMsg}
+            </div>
+          )}
+
+          {loading ? (
+            <div className="py-8 text-center text-sm text-muted">Checking session…</div>
+          ) : showOnboarding && auth?.user ? (
+            <div className="space-y-3.5">
+              <div className="flex items-center justify-between rounded-xl border border-teal-100 bg-teal-50/70 px-3.5 py-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {auth.user.picture ? (
+                    <img src={auth.user.picture} alt="" className="size-8 rounded-full" />
+                  ) : (
+                    <span className="grid size-8 place-items-center rounded-full bg-teal-700 text-xs font-bold text-white">
+                      {auth.user.name.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-semibold text-teal-950">{auth.user.name}</div>
+                    <div className="truncate text-[11px] text-muted">{auth.user.email}</div>
+                  </div>
+                </div>
+                <button onClick={handleLogout} className="text-[11px] font-semibold text-teal-800 hover:underline">
+                  Switch account
+                </button>
+              </div>
+
+              <label className="block text-xs font-semibold text-teal-950">
+                Hospital / Clinic Name
+                <input
+                  value={clinicName}
+                  onChange={(e) => setClinicName(e.target.value)}
+                  placeholder="e.g. Father Muller OPD"
+                  className={field}
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block text-xs font-semibold text-teal-950">
+                  City
+                  <input value={city} onChange={(e) => setCity(e.target.value)} className={field} />
+                </label>
+                <label className="block text-xs font-semibold text-teal-950">
+                  Primary Language
+                  <select value={lang} onChange={(e) => setLang(e.target.value)} className={field}>
+                    <option value="kn-IN">Kannada</option>
+                    <option value="hi-IN">Hindi</option>
+                    <option value="ml-IN">Malayalam</option>
+                    <option value="en-IN">English</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="block text-xs font-semibold text-teal-950">
+                Attending Doctor / Admin Name
+                <input value={doctor} onChange={(e) => setDoctor(e.target.value)} className={field} />
+              </label>
+
+              <label className="block text-xs font-semibold text-teal-950">
+                Billing / TPA Officer
+                <input value={billing} onChange={(e) => setBilling(e.target.value)} className={field} />
+              </label>
+
+              <Button className="mt-2 w-full" disabled={!clinicName.trim() || saving} onClick={submitOnboarding}>
+                {saving ? 'Provisioning clinic workspace…' : 'Create Private Clinic Dashboard'}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <a
+                href="/api/auth/google/start"
+                className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50"
+              >
+                <GoogleIcon />
+                Continue with Google
+              </a>
+
+              <p className="text-center text-xs leading-relaxed text-muted">
+                Invited hospital staff go straight to their clinic. Unrecognized accounts can onboard a new private clinic workspace.
+              </p>
+
+              <div className="relative py-2">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-teal-100" />
+                </div>
+                <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
+                  <span className="bg-white px-3 font-semibold text-muted">or hackathon demo</span>
+                </div>
+              </div>
+
+              <a
+                href="/#/app"
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-teal-50 px-4 text-sm font-semibold text-teal-900 ring-1 ring-teal-200 transition hover:bg-teal-100"
+              >
+                Open Pre-Seeded Judge Demo (No Login) <Icon name="arrow" className="size-4" />
+              </a>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <footer className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 text-xs text-muted">
+        <span>DPDP Act 2023 Compliant · Multi-Clinic Isolation</span>
+        <div className="flex gap-4">
+          <a href="/privacy" className="hover:text-teal-900 hover:underline">
+            Privacy Policy
+          </a>
+          <a href="/terms" className="hover:text-teal-900 hover:underline">
+            Terms of Service
+          </a>
+        </div>
+      </footer>
+    </div>
+  )
+}

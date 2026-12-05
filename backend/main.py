@@ -1,9 +1,13 @@
 """ClinicaVoice Backend — Multi-Tenant Hospital SaaS, RBAC, Hey Koala Web Call API, AWS Bedrock & Zespan."""
 
 from __future__ import annotations
+import base64
+import hashlib
 import hmac
+import json
 import os
 import re
+import urllib.parse
 import uuid
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -13,6 +17,7 @@ import httpx
 from dotenv import load_dotenv, set_key
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 import db
@@ -62,9 +67,76 @@ def _verify_admin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Valid X-Admin-Key required")
 
 
+def _session_secret() -> bytes:
+    raw = os.getenv("AUTH_SESSION_SECRET") or os.getenv("ADMIN_SECRET") or "clinicavoice-dev-session-fallback"
+    return raw.encode("utf-8")
+
+
+def _b64e(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64d(text: str) -> bytes:
+    pad = "=" * (-len(text) % 4)
+    return base64.urlsafe_b64decode(text + pad)
+
+
+def _sign_token(payload: dict[str, Any], ttl_seconds: int = 86400 * 7) -> str:
+    body = {**payload, "exp": int(datetime.now(timezone.utc).timestamp()) + ttl_seconds}
+    raw = _b64e(json.dumps(body, separators=(",", ":")).encode("utf-8"))
+    sig = _b64e(hmac.new(_session_secret(), raw.encode("ascii"), hashlib.sha256).digest())
+    return f"{raw}.{sig}"
+
+
+def _verify_token(token: str | None) -> dict[str, Any] | None:
+    if not token or "." not in token:
+        return None
+    raw, sig = token.split(".", 1)
+    expected = _b64e(hmac.new(_session_secret(), raw.encode("ascii"), hashlib.sha256).digest())
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        payload = json.loads(_b64d(raw).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(datetime.now(timezone.utc).timestamp()):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+def _get_session(request: Request) -> dict[str, Any] | None:
+    return _verify_token(request.cookies.get("cv_session"))
+
+
+def _set_session_cookie(response: JSONResponse | RedirectResponse, session_data: dict[str, Any]) -> None:
+    token = _sign_token(session_data)
+    response.set_cookie(
+        key="cv_session",
+        value=token,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        max_age=86400 * 7,
+        path="/",
+    )
+
+
+def _effective_context(request: Request, query_clinic_id: str | None = None) -> tuple[str | None, str, dict[str, Any] | None]:
+    session = _get_session(request)
+    if session and session.get("auth_mode") == "google":
+        if session.get("clinic_id"):
+            return str(session["clinic_id"]), str(session.get("role", "doctor")).lower(), session
+        return "__unassigned__", str(session.get("role", "doctor")).lower(), session
+    req_clinic = query_clinic_id or request.headers.get("X-Clinic-Id")
+    role = (request.headers.get("X-Staff-Role") or "doctor").lower().strip()
+    return req_clinic, role, None
+
+
 def _check_clinic_scope(request: Request, enc: dict[str, Any]) -> None:
-    req_clinic = request.headers.get("X-Clinic-Id")
-    if req_clinic and enc.get("clinic_id") and req_clinic != enc.get("clinic_id"):
+    req_clinic, _, session = _effective_context(request)
+    if session and session.get("clinic_id") and enc.get("clinic_id") != session["clinic_id"]:
+        raise HTTPException(status_code=403, detail="Cross-clinic access denied for authenticated account")
+    if req_clinic and req_clinic != "__unassigned__" and enc.get("clinic_id") and req_clinic != enc.get("clinic_id"):
         raise HTTPException(status_code=403, detail="Cross-clinic access denied by tenant isolation")
 
 
@@ -149,6 +221,151 @@ class SignOffBody(BaseModel):
     doctor_name: str = "Dr. Arvind Kamath (Attending)"
 
 
+class InviteMemberBody(BaseModel):
+    email: str
+    role: str = "billing"
+    staff_name: str = ""
+    clinic_id: Optional[str] = None
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request) -> dict[str, Any]:
+    session = _get_session(request)
+    cid = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    csec = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    return {
+        "authenticated": bool(session),
+        "google_oauth_ready": bool(cid and csec),
+        "user": session,
+    }
+
+
+@app.get("/api/auth/google/start")
+def auth_google_start(request: Request) -> RedirectResponse:
+    cid = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    redirect_uri = os.getenv("GOOGLE_REDIRECT_URI", "https://clinicavoice.nexusmod.works/api/auth/google/callback").strip()
+    if not cid:
+        raise HTTPException(status_code=503, detail="Google OAuth is not configured on the server")
+    state = _sign_token({"nonce": uuid.uuid4().hex}, ttl_seconds=600)
+    params = urllib.parse.urlencode(
+        {
+            "client_id": cid,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "access_type": "online",
+            "prompt": "select_account",
+        }
+    )
+    resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}", status_code=302)
+    resp.set_cookie("cv_oauth_state", state, httponly=True, secure=True, samesite="lax", max_age=600, path="/")
+    return resp
+
+
+@app.get("/api/auth/google/callback")
+async def auth_google_callback(request: Request, code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None) -> RedirectResponse:
+    if error:
+        return RedirectResponse(url=f"/#/login?error={urllib.parse.quote(error)}", status_code=302)
+    expected_state = request.cookies.get("cv_oauth_state")
+    if not code or not state or not expected_state or not hmac.compare_digest(state, expected_state) or not _verify_token(state):
+        return RedirectResponse(url="/#/login?error=invalid_oauth_state", status_code=302)
+
+    cid = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    csec = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    redirect_uri = os.getenv("GOOGLE_REDIRECT_URI", "https://clinicavoice.nexusmod.works/api/auth/google/callback").strip()
+
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            tok_res = await client.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": code,
+                    "client_id": cid,
+                    "client_secret": csec,
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                },
+            )
+            tok_data = tok_res.json()
+            access_token = tok_data.get("access_token")
+            if not access_token:
+                return RedirectResponse(url="/#/login?error=token_exchange_failed", status_code=302)
+
+            ui_res = await client.get(
+                "https://openidconnect.googleapis.com/v1/userinfo",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            profile = ui_res.json()
+    except Exception:
+        return RedirectResponse(url="/#/login?error=google_network_error", status_code=302)
+
+    email = (profile.get("email") or "").strip().lower()
+    if not email:
+        return RedirectResponse(url="/#/login?error=missing_email", status_code=302)
+    name = (profile.get("name") or email.split("@")[0]).strip()
+    picture = (profile.get("picture") or "").strip()
+
+    db.upsert_user(email, name, picture)
+    member = db.get_membership(email)
+
+    session_payload = {
+        "auth_mode": "google",
+        "email": email,
+        "name": name,
+        "picture": picture,
+        "clinic_id": member["clinic_id"] if member else None,
+        "role": member["role"] if member else "doctor",
+        "staff_name": member["staff_name"] if member else name,
+    }
+    target = "/#/app" if member else "/#/onboarding"
+    resp = RedirectResponse(url=target, status_code=302)
+    resp.delete_cookie("cv_oauth_state", path="/")
+    _set_session_cookie(resp, session_payload)
+    _log_trace(
+        "AUTH",
+        f"Google Sign-In: {name}",
+        f"{email} · {'Clinic: ' + member['clinic_id'] + ' (' + member['role'] + ')' if member else 'New clinic onboarding'}",
+        "PASS",
+        clinic_id=member["clinic_id"] if member else None,
+    )
+    return resp
+
+
+@app.post("/api/auth/logout")
+def auth_logout() -> JSONResponse:
+    resp = JSONResponse({"status": "logged_out"})
+    resp.delete_cookie("cv_session", path="/")
+    return resp
+
+
+@app.get("/api/clinics/members")
+def get_clinic_members(request: Request, clinic_id: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    eff_clinic, _, _ = _effective_context(request, clinic_id)
+    if not eff_clinic or eff_clinic == "__unassigned__":
+        return {"members": []}
+    return {"members": db.list_clinic_members(eff_clinic)}
+
+
+@app.post("/api/clinics/members")
+def invite_clinic_member(body: InviteMemberBody, request: Request) -> dict[str, Any]:
+    eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
+    if eff_role != "doctor":
+        raise HTTPException(status_code=403, detail="Only an Attending Physician / Clinic Admin can invite staff")
+    target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
+    if not target_clinic or target_clinic == "__unassigned__":
+        raise HTTPException(status_code=400, detail="Valid clinic_id required")
+    member = db.assign_membership(
+        email=body.email,
+        clinic_id=target_clinic,
+        role=body.role,
+        staff_name=body.staff_name,
+        invited_by=session["email"] if session else "admin",
+    )
+    _log_trace("TENANT", f"Staff Invited: {member['email']}", f"Clinic: {target_clinic} · Role: {member['role']}", "PASS", clinic_id=target_clinic)
+    return member
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     lk_url = os.getenv("LIVEKIT_URL", "").strip()
@@ -165,12 +382,20 @@ def health() -> dict[str, Any]:
 
 
 @app.get("/api/clinics")
-def list_clinics() -> dict[str, Any]:
+def list_clinics(request: Request) -> dict[str, Any]:
+    _, _, session = _effective_context(request)
+    if session:
+        cid = session.get("clinic_id")
+        if not cid:
+            return {"clinics": []}
+        c = db.get_clinic(str(cid))
+        return {"clinics": [c] if c else []}
     return {"clinics": db.list_clinics()}
 
 
 @app.post("/api/clinics")
-def create_clinic(body: CreateClinicBody) -> dict[str, Any]:
+def create_clinic(body: CreateClinicBody, request: Request) -> JSONResponse:
+    session = _get_session(request)
     slug = re.sub(r"[^a-z0-9]+", "-", body.name.lower()).strip("-")[:28] or f"clinic-{uuid.uuid4().hex[:6]}"
     if db.get_clinic(slug):
         slug = f"{slug}-{uuid.uuid4().hex[:4]}"
@@ -185,7 +410,26 @@ def create_clinic(body: CreateClinicBody) -> dict[str, Any]:
     }
     db.upsert_clinic(clinic)
     _log_trace("TENANT", f"New Clinic Workspace Created: {clinic['name']}", f"City: {clinic['city']} · Lead: {clinic['attending_doctor']}", "PASS", clinic_id=slug)
-    return clinic
+
+    resp = JSONResponse(clinic)
+    if session and session.get("auth_mode") == "google":
+        db.assign_membership(
+            email=session["email"],
+            clinic_id=slug,
+            role="doctor",
+            staff_name=clinic["attending_doctor"],
+            invited_by=session["email"],
+        )
+        _set_session_cookie(
+            resp,
+            {
+                **session,
+                "clinic_id": slug,
+                "role": "doctor",
+                "staff_name": clinic["attending_doctor"],
+            },
+        )
+    return resp
 
 
 @app.post("/api/config/livekit")
@@ -202,8 +446,15 @@ def save_livekit_url(body: LiveKitConfigBody, request: Request) -> dict[str, Any
 
 
 @app.get("/api/encounters")
-def list_encounters(clinic_id: Optional[str] = Query(default=None)) -> dict[str, Any]:
-    items = db.list_encounters(clinic_id=clinic_id)
+def list_encounters(request: Request, clinic_id: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    eff_clinic, _, _ = _effective_context(request, clinic_id)
+    if eff_clinic == "__unassigned__":
+        return {
+            "encounters": [],
+            "summary": {"total_encounters": 0, "claims_ready": 0, "flagged_for_proof": 0, "at_risk_inr": 0},
+            "traces": [],
+        }
+    items = db.list_encounters(clinic_id=eff_clinic)
     total_at_risk = sum(
         (e.get("tpa_audit", {}).get("estimated_deduction_at_risk_inr", 0) or 0)
         for e in items
@@ -218,15 +469,17 @@ def list_encounters(clinic_id: Optional[str] = Query(default=None)) -> dict[str,
             "flagged_for_proof": sum(1 for e in items if (e.get("tpa_audit", {}).get("claim_readiness_pct", 0) or 0) < 85),
             "at_risk_inr": total_at_risk,
         },
-        "traces": db.list_traces(clinic_id=clinic_id),
+        "traces": db.list_traces(clinic_id=eff_clinic),
     }
 
 
 @app.post("/api/encounters")
-def create_encounter(body: CreateEncounterBody) -> dict[str, Any]:
+def create_encounter(body: CreateEncounterBody, request: Request) -> dict[str, Any]:
     enc_id = db.next_encounter_id()
     now = _now_iso()
-    clinic = db.get_clinic(body.clinic_id) or db.list_clinics()[0]
+    eff_clinic, _, session = _effective_context(request, body.clinic_id)
+    target_clinic_id = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id
+    clinic = db.get_clinic(target_clinic_id) or db.list_clinics()[0]
     raw_insurer = (body.insurer or "").strip()
     self_pay = is_self_pay(raw_insurer)
     insurer_label = "Self-Pay (Cash)" if self_pay else raw_insurer
@@ -238,7 +491,7 @@ def create_encounter(body: CreateEncounterBody) -> dict[str, Any]:
         "city": body.city.strip() or clinic["city"],
         "insurer": insurer_label,
         "policy_no": "" if self_pay else (body.policy_no.strip() or f"POL-{enc_id.replace('OPD-', '')}"),
-        "estimated_bill_inr": body.estimated_bill_inr,
+        "estimated_bill_inr": 0 if self_pay else body.estimated_bill_inr,
         "status": "awaiting_intake",
         "dpdp_consent": {
             "granted": False,
@@ -258,6 +511,7 @@ def create_encounter(body: CreateEncounterBody) -> dict[str, Any]:
         "doctor_dictation": "",
         "soap": {"subjective": "", "objective": "", "assessment": "", "plan": ""},
         "icd_codes": [],
+        "suggested_medications": [],
         "tpa_audit": {
             "claim_readiness_pct": 100 if self_pay else 0,
             "denial_risk_pct": 0 if self_pay else 100,
@@ -286,7 +540,11 @@ def create_encounter(body: CreateEncounterBody) -> dict[str, Any]:
     _log_trace(
         "ENCOUNTER",
         f"Checked in {enc_id} ({encounter['patient_name']})",
-        f"Clinic: {clinic['name']} · Insurer: {encounter['insurer']} · Est. ₹{encounter['estimated_bill_inr']:,}",
+        (
+            f"Clinic: {clinic['name']} · No Insurance (Self-Pay)"
+            if self_pay
+            else f"Clinic: {clinic['name']} · Insurer: {encounter['insurer']} · Est. ₹{encounter['estimated_bill_inr']:,}"
+        ),
         "PASS",
         enc_id,
         clinic_id=clinic["id"],
@@ -314,6 +572,8 @@ def _apply_bedrock_analysis(encounter: dict[str, Any], intake_text: str, doctor_
         existing_tpa_context=extra_ctx,
         use_smart_model=use_smart_model,
         encounter_id=encounter["id"],
+        age_sex=encounter.get("age_sex", ""),
+        allergies=encounter.get("intake", {}).get("allergies", "None reported"),
     )
     meta = result.get("_meta", {})
     soap = result.get("soap", {})
@@ -330,6 +590,7 @@ def _apply_bedrock_analysis(encounter: dict[str, Any], intake_text: str, doctor_
         "plan": soap.get("plan", encounter["soap"].get("plan", "")),
     }
     encounter["icd_codes"] = result.get("icd_codes", encounter.get("icd_codes", []))
+    encounter["suggested_medications"] = result.get("suggested_medications", encounter.get("suggested_medications", []))
     encounter["intake"]["triage_level"] = result.get("triage_level", encounter["intake"].get("triage_level", "Routine"))
     encounter["intake"]["red_flags"] = result.get("red_flags", encounter["intake"].get("red_flags", []))
     encounter["tpa_audit"] = {
@@ -439,7 +700,7 @@ def resolve_tpa_gap(encounter_id: str, body: ResolveGapBody, request: Request) -
 
 @app.post("/api/encounters/{encounter_id}/signoff")
 def signoff_encounter(encounter_id: str, body: SignOffBody, request: Request) -> dict[str, Any]:
-    role = (request.headers.get("X-Staff-Role") or "doctor").lower().strip()
+    _, role, _ = _effective_context(request)
     if role != "doctor":
         _log_trace("RBAC_BLOCK", f"Blocked Sign-Off Attempt ({encounter_id})", f"Role '{role}' is not authorized; attending physician required", "WARN", encounter_id)
         raise HTTPException(status_code=403, detail="Only an Attending Physician can approve and sign off clinical notes")
@@ -461,6 +722,27 @@ def signoff_encounter(encounter_id: str, body: SignOffBody, request: Request) ->
 
     record_physician_signoff_span(encounter_id, body.doctor_name)
     _log_trace("EASE_COMPLIANCE", f"Physician Sign-Off Completed ({encounter_id})", f"Locked by {body.doctor_name} · Human-in-loop span sent to Zespan", "PASS", encounter_id, clinic_id=enc.get("clinic_id"))
+    return enc
+
+
+@app.post("/api/encounters/{encounter_id}/send-billing")
+def send_encounter_to_billing(encounter_id: str, request: Request) -> dict[str, Any]:
+    enc = db.get_encounter(encounter_id)
+    if not enc:
+        raise HTTPException(status_code=404, detail="Encounter not found")
+    _check_clinic_scope(request, enc)
+    if enc.get("status") != "signed_off":
+        enc["status"] = "sent_to_reception"
+    enc["updated_at"] = _now_iso()
+    db.save_encounter(enc)
+    _log_trace(
+        "BILLING",
+        f"Bill Sent to Reception ({encounter_id})",
+        "Self-pay / No Insurance OPD bill sent to reception desk",
+        "PASS",
+        encounter_id,
+        clinic_id=enc.get("clinic_id"),
+    )
     return enc
 
 
