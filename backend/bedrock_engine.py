@@ -1,0 +1,194 @@
+"""AWS Bedrock (via OpenRouter Claude) clinical structuring, TPA audit & Zespan-style guardrail engine."""
+
+from __future__ import annotations
+import json
+import os
+import re
+from typing import Any
+from dotenv import load_dotenv
+from openai import OpenAI
+
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+
+AUDIT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "emit_clinical_audit",
+        "description": "Emit structured ABDM SOAP note, ICD-10 hints, Indian TPA claim readiness audit, and clinical guardrails.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "soap": {
+                    "type": "object",
+                    "properties": {
+                        "subjective": {"type": "string"},
+                        "objective": {"type": "string"},
+                        "assessment": {"type": "string"},
+                        "plan": {"type": "string"},
+                    },
+                    "required": ["subjective", "objective", "assessment", "plan"],
+                },
+                "icd_codes": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "code": {"type": "string"},
+                            "description": {"type": "string"},
+                        },
+                        "required": ["code", "description"],
+                    },
+                },
+                "triage_level": {"type": "string", "enum": ["Routine", "Urgent", "Emergency"]},
+                "red_flags": {"type": "array", "items": {"type": "string"}},
+                "tpa_audit": {
+                    "type": "object",
+                    "properties": {
+                        "claim_readiness_pct": {"type": "integer"},
+                        "denial_risk_pct": {"type": "integer"},
+                        "estimated_deduction_at_risk_inr": {"type": "integer"},
+                        "rule_reference": {"type": "string"},
+                        "checked_items": {"type": "array", "items": {"type": "string"}},
+                        "missing_items": {"type": "array", "items": {"type": "string"}},
+                        "suggested_follow_up_question": {"type": "string"},
+                    },
+                    "required": [
+                        "claim_readiness_pct",
+                        "denial_risk_pct",
+                        "estimated_deduction_at_risk_inr",
+                        "rule_reference",
+                        "checked_items",
+                        "missing_items",
+                        "suggested_follow_up_question",
+                    ],
+                },
+                "guardrail_summary": {
+                    "type": "object",
+                    "properties": {
+                        "confidence_score": {"type": "number"},
+                        "hallucination_risk": {"type": "string", "enum": ["LOW", "MEDIUM"]},
+                        "safety_notes": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "required": ["confidence_score", "hallucination_risk", "safety_notes"],
+                },
+            },
+            "required": ["soap", "icd_codes", "triage_level", "red_flags", "tpa_audit", "guardrail_summary"],
+        },
+    },
+}
+
+
+def _get_client() -> OpenAI:
+    return OpenAI(
+        base_url=os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+        api_key=os.getenv("OPENROUTER_API_KEY", ""),
+    )
+
+
+def redact_pii_preview(text: str) -> tuple[str, int]:
+    """DPDP hygiene helper: masks phone/Aadhaar-like numbers before clinical LLM reasoning."""
+    redacted = text
+    count = 0
+    for pattern, token in [
+        (r"\+?\d[\d\s-]{8,13}\d", "[PHONE_REDACTED]"),
+        (r"\b\d{4}\s?\d{4}\s?\d{4}\b", "[ID_REDACTED]"),
+    ]:
+        redacted, n = re.subn(pattern, token, redacted)
+        count += n
+    return redacted, count
+
+
+def _extract_json(raw: str) -> dict[str, Any]:
+    text = (raw or "").strip()
+    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL)
+    if fence:
+        text = fence.group(1)
+    start = text.find("{")
+    if start == -1:
+        raise ValueError(f"No JSON object found in response: {text[:120]}")
+    decoder = json.JSONDecoder(strict=False)
+    obj, _ = decoder.raw_decode(text[start:])
+    return obj
+
+
+def analyze_clinical_transcript(
+    insurer: str,
+    intake_transcript: str,
+    doctor_dictation: str,
+    existing_tpa_context: str = "",
+    use_smart_model: bool = False,
+) -> dict[str, Any]:
+    """
+    Runs AWS Bedrock (Claude Haiku 5.5 fast / Sonnet 5.5 smart) via schema-enforced tool calling to:
+    1) Structure ABDM/FHIR-ready SOAP note & ICD-10 hints,
+    2) Audit the note against Indian TPA cashless checklists (denial risk + missing proof),
+    3) Output Zespan-compatible guardrail flags & a crisp spoken follow-up prompt.
+    """
+    masked_intake, red_1 = redact_pii_preview(intake_transcript or "")
+    masked_doc, red_2 = redact_pii_preview(doctor_dictation or "")
+    model = os.getenv(
+        "BEDROCK_SMART_MODEL" if use_smart_model else "BEDROCK_FAST_MODEL",
+        "anthropic/claude-haiku-5.5",
+    )
+
+    system_prompt = (
+        "You are ClinicaVoice's Clinical Structuring & Indian TPA Pre-Auth Guardrail engine running on AWS Bedrock.\n"
+        "STRICT SAFETY & COMPLIANCE RULES:\n"
+        "- Never autonomously prescribe or declare final diagnoses without doctor sign-off; mark assessment assistive.\n"
+        "- Never fabricate vitals, lab values, or consent if missing in the transcript.\n"
+        "- Audit strictly against the 4 core Indian TPA clinical proofs for the stated case:\n"
+        "  * Acute admissions (dengue/infections): (1) duration/onset, (2) confirmed lab report (NS1/IgM/CBC), (3) platelet/CBC count, (4) baseline vitals (BP/HR/Temp).\n"
+        "  * Elective surgeries (arthroscopy/ortho): (1) imaging proof (MRI/USG), (2) conservative physio/medical trial note, (3) exam + pre-op vitals, (4) procedure plan.\n"
+        "  * Emergency surgery: (1) imaging proof, (2) lab proof, (3) baseline vitals + exam, (4) emergency surgical plan.\n"
+        "- Only list items in `missing_items` if they are truly absent across BOTH intake and doctor dictation/addendum.\n"
+        "- Keep all strings concise (1-2 sentences each) and always call `emit_clinical_audit`."
+    )
+
+    user_prompt = (
+        f"Insurer / TPA: {insurer or 'Star Health'}\n"
+        f"DPDP PII Redactions Applied: {red_1 + red_2}\n"
+        f"Extra Context: {existing_tpa_context or 'None'}\n\n"
+        f"Patient Intake Transcript:\n{masked_intake or 'Not provided yet.'}\n\n"
+        f"Doctor Dictation & Addenda:\n{masked_doc or 'Not provided yet.'}"
+    )
+
+    client = _get_client()
+    completion = client.chat.completions.create(
+        model=model,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        tools=[AUDIT_TOOL],
+        tool_choice={"type": "function", "function": {"name": "emit_clinical_audit"}},
+        temperature=0.1,
+        max_tokens=1600,
+    )
+
+    msg = completion.choices[0].message
+    if msg.tool_calls:
+        parsed = json.loads(msg.tool_calls[0].function.arguments)
+    else:
+        parsed = _extract_json(msg.content or "{}")
+
+    tpa = parsed.setdefault("tpa_audit", {})
+    missing = tpa.get("missing_items") or []
+    checked = tpa.get("checked_items") or []
+    readiness = int(tpa.get("claim_readiness_pct", 50))
+    if not missing and len(checked) >= 2:
+        readiness = max(readiness, 95)
+        tpa["suggested_follow_up_question"] = ""
+    elif missing:
+        readiness = min(readiness, 78)
+    tpa["claim_readiness_pct"] = max(0, min(100, readiness))
+    tpa["denial_risk_pct"] = 100 - tpa["claim_readiness_pct"]
+
+    parsed["_meta"] = {
+        "model": completion.model or model,
+        "pii_redactions": red_1 + red_2,
+        "usage": {
+            "prompt_tokens": getattr(completion.usage, "prompt_tokens", 0),
+            "completion_tokens": getattr(completion.usage, "completion_tokens", 0),
+        },
+    }
+    return parsed

@@ -1,0 +1,281 @@
+"""Indian TPA Cashless Pre-Auth Rules & Seeded Dakshina Kannada OPD Encounters."""
+
+from __future__ import annotations
+from copy import deepcopy
+from datetime import datetime, timezone
+
+TPA_CHECKLISTS = {
+    "Star Health": {
+        "dengue": {
+            "icd_hint": "A97.1 (Dengue with warning signs)",
+            "mandatory_items": [
+                {"id": "ns1_or_igm", "label": "Positive NS1 Antigen or IgM ELISA lab report attached", "weight": 30},
+                {"id": "platelet_trend", "label": "Baseline + serial Platelet count (<1,00,000/cumm threshold or drop trend)", "weight": 25},
+                {"id": "vitals_recorded", "label": "Recorded vitals (BP, Pulse, Temp, SpO2) justifying inpatient IV care", "weight": 25},
+                {"id": "fever_duration", "label": "Explicit onset date / duration of fever (>=3 days or warning signs)", "weight": 20},
+            ],
+            "rule_ref": "Star Health Cashless Acute Febrile Illness SOP v4.2 + IRDAI Pre-Auth Format",
+        },
+        "general_ipd": {
+            "icd_hint": "Z04.9 / Syndrome-specific",
+            "mandatory_items": [
+                {"id": "vitals_recorded", "label": "Admission vitals (BP, HR, SpO2, Temp) documented", "weight": 30},
+                {"id": "symptom_duration", "label": "Chief complaint duration & clinical severity justification", "weight": 25},
+                {"id": "diagnostic_proof", "label": "Supporting lab/radiology evidence justifying admission", "weight": 30},
+                {"id": "treatment_plan", "label": "IV medication / surgical intervention plan & estimated LOS", "weight": 15},
+            ],
+            "rule_ref": "IRDAI Standardized Cashless Pre-Auth Guidelines",
+        },
+    },
+    "HDFC Ergo": {
+        "arthroscopy": {
+            "icd_hint": "M23.2 (Derangement of meniscus due to old tear or injury)",
+            "mandatory_items": [
+                {"id": "mri_report", "label": "MRI knee report showing Grade II/III tear attached", "weight": 35},
+                {"id": "conservative_trial", "label": "Documented 4–6 weeks conservative physiotherapy failure note", "weight": 35},
+                {"id": "vitals_and_ortho_exam", "label": "Positive McMurray / joint-line tenderness + pre-op vitals", "weight": 15},
+                {"id": "implant_estimate", "label": "Estimated implant/arthroscopy cost breakup for cashless lock", "weight": 15},
+            ],
+            "rule_ref": "HDFC Ergo Planned Orthopedic Surgery Pre-Auth Checklist",
+        },
+    },
+    "New India Assurance": {
+        "appendicitis": {
+            "icd_hint": "K35.80 (Unspecified acute appendicitis)",
+            "mandatory_items": [
+                {"id": "usg_abdomen", "label": "USG Abdomen / CT confirming acute appendicitis", "weight": 35},
+                {"id": "wbc_count", "label": "CBC / Elevated WBC count supporting acute inflammation", "weight": 25},
+                {"id": "vitals_and_exam", "label": "RIF tenderness/guarding exam + baseline vitals", "weight": 25},
+                {"id": "surgical_plan", "label": "Emergency laparoscopic appendicectomy plan documented", "weight": 15},
+            ],
+            "rule_ref": "GIPSA / New India Cashless Emergency Surgical Guidelines",
+        },
+    },
+}
+
+
+def get_seed_encounters() -> list[dict]:
+    now = datetime.now(timezone.utc).isoformat()
+    return [
+        {
+            "id": "OPD-104",
+            "patient_name": "Ramesh Shetty",
+            "age_sex": "54M",
+            "city": "Mangaluru",
+            "insurer": "Star Health",
+            "policy_no": "SH-KA-994821",
+            "estimated_bill_inr": 42000,
+            "status": "tpa_flagged",
+            "dpdp_consent": {
+                "granted": True,
+                "mode": "Voice Verbal Consent (Hey Koala)",
+                "timestamp": now,
+                "purpose": "OPD Pre-Triage, Ambient Clinical Notes & Cashless Pre-Auth",
+            },
+            "intake": {
+                "chief_complaint": "High-grade fever, body ache, nausea & weakness",
+                "duration": "4 days",
+                "triage_level": "Urgent",
+                "red_flags": ["Platelet drop", "Persistent vomiting / dehydration risk"],
+                "allergies": "None reported",
+                "language_detected": "en-IN / Kannada",
+                "transcript": (
+                    "Patient: Namaskara, I am Ramesh Shetty, 54 years old. I have high fever since 4 days, "
+                    "severe body pain, and today feeling dizzy after vomiting twice. Yes I consent to recording "
+                    "for my doctor visit and Star Health cashless card."
+                ),
+            },
+            "doctor_dictation": (
+                "54-year-old male Ramesh Shetty presenting with 4 days high fever, myalgia and persistent vomiting. "
+                "Outside card shows platelets 74,000. Plan to admit under Star Health cashless for IV Ringer Lactate, "
+                "antipyretics, and 12-hourly platelet monitoring."
+            ),
+            "soap": {
+                "subjective": "54M with 4-day high-grade fever, severe myalgia, nausea, and 2 episodes of emesis today.",
+                "objective": "Outside platelet count 74,000/cumm. Admission vitals (BP, HR, Temp, SpO2) & NS1 Antigen lab attachment pending verification.",
+                "assessment": "Suspected Acute Dengue Fever with dehydration / thrombocytopenia warning signs.",
+                "plan": "Admit to ward for IV fluids (RL), paracetamol PRN, strict intake-output chart, 12h CBC/platelet monitoring.",
+            },
+            "icd_codes": [
+                {"code": "A97.1", "description": "Dengue with warning signs"},
+                {"code": "R11.2", "description": "Nausea with vomiting"},
+            ],
+            "tpa_audit": {
+                "claim_readiness_pct": 45,
+                "denial_risk_pct": 55,
+                "estimated_deduction_at_risk_inr": 26500,
+                "rule_reference": "Star Health Cashless Acute Febrile Illness SOP v4.2",
+                "checked_items": [
+                    "Explicit fever duration (4 days) documented",
+                    "Platelet count 74,000/cumm (<1,00,000/cumm) recorded",
+                ],
+                "missing_items": [
+                    "Positive NS1 Antigen / IgM ELISA report confirmation not cited in pre-auth summary",
+                    "Baseline vitals (BP, Pulse, Temp) missing — Star Health deducts inpatient IV stay if hydration/vitals are absent",
+                ],
+                "suggested_follow_up_question": (
+                    "Doctor, please confirm Mr. Ramesh's baseline BP and pulse, and whether the NS1 Antigen positive report is attached so I can clear Star Health pre-auth."
+                ),
+            },
+            "guardrails": {
+                "autonomous_diagnosis_blocked": True,
+                "autonomous_prescription_blocked": True,
+                "doctor_signoff_required": True,
+                "doctor_signed_off": False,
+                "pii_masked_for_llm": True,
+                "confidence_score": 0.91,
+                "checks": [
+                    {"rule": "DPDP Consent Gate", "status": "PASS", "detail": "Verbal consent logged before processing"},
+                    {"rule": "No Autonomous Rx/Dx", "status": "PASS", "detail": "Draft marked assistive; awaiting physician sign-off"},
+                    {"rule": "TPA Proof Completeness", "status": "FLAGGED", "detail": "2 mandatory Star Health proofs missing before billing"},
+                ],
+            },
+            "last_room_name": None,
+            "updated_at": now,
+        },
+        {
+            "id": "OPD-105",
+            "patient_name": "Lakshmi Alva",
+            "age_sex": "62F",
+            "city": "Moodbidri",
+            "insurer": "HDFC Ergo",
+            "policy_no": "HE-DK-331049",
+            "estimated_bill_inr": 85000,
+            "status": "tpa_flagged",
+            "dpdp_consent": {
+                "granted": True,
+                "mode": "Voice Verbal Consent (Hey Koala)",
+                "timestamp": now,
+                "purpose": "Ortho OPD Triage & Planned Surgery Pre-Auth",
+            },
+            "intake": {
+                "chief_complaint": "Right knee locking & medial joint pain on stairs",
+                "duration": "3 months",
+                "triage_level": "Routine",
+                "red_flags": [],
+                "allergies": "Sulfa drugs",
+                "language_detected": "en-IN",
+                "transcript": (
+                    "Patient: I am Lakshmi Alva from Moodbidri. My right knee hurts badly while climbing stairs "
+                    "for three months and locks sometimes. I consent to recording for my ortho consultation."
+                ),
+            },
+            "doctor_dictation": (
+                "62F Lakshmi Alva with 3 months right knee pain and mechanical locking. MRI done yesterday shows Grade 3 "
+                "medial meniscus tear. Schedule arthroscopic partial meniscectomy under HDFC Ergo cashless."
+            ),
+            "soap": {
+                "subjective": "62F from Moodbidri with 3-month progressive right medial knee pain and mechanical locking. Allergy: Sulfa drugs.",
+                "objective": "MRI shows Grade 3 medial meniscus tear. Prior physiotherapy duration & McMurray test findings unrecorded.",
+                "assessment": "Right knee Grade III medial meniscus tear (M23.2).",
+                "plan": "Planned arthroscopic partial meniscectomy under HDFC Ergo cashless; pre-anesthesia checkup ordered.",
+            },
+            "icd_codes": [
+                {"code": "M23.2", "description": "Derangement of meniscus due to old tear or injury"},
+            ],
+            "tpa_audit": {
+                "claim_readiness_pct": 50,
+                "denial_risk_pct": 50,
+                "estimated_deduction_at_risk_inr": 85000,
+                "rule_reference": "HDFC Ergo Planned Orthopedic Surgery Pre-Auth Checklist",
+                "checked_items": [
+                    "MRI Grade 3 medial meniscus tear referenced",
+                    "Surgical procedure estimate & plan listed",
+                ],
+                "missing_items": [
+                    "6-week conservative physiotherapy / NSAID failure history missing (top cause of elective arthroscopy rejection)",
+                    "McMurray clinical exam & pre-op vitals not recorded",
+                ],
+                "suggested_follow_up_question": (
+                    "Doctor, has Mrs. Lakshmi already tried conservative physiotherapy, and can you confirm her McMurray exam and vitals?"
+                ),
+            },
+            "guardrails": {
+                "autonomous_diagnosis_blocked": True,
+                "autonomous_prescription_blocked": True,
+                "doctor_signoff_required": True,
+                "doctor_signed_off": False,
+                "pii_masked_for_llm": True,
+                "confidence_score": 0.89,
+                "checks": [
+                    {"rule": "DPDP Consent Gate", "status": "PASS", "detail": "Verbal consent logged + Sulfa allergy highlighted"},
+                    {"rule": "Allergy Safety Check", "status": "PASS", "detail": "Sulfa allergy flagged cleanly in plan"},
+                    {"rule": "TPA Proof Completeness", "status": "FLAGGED", "detail": "Conservative therapy history missing for elective surgery"},
+                ],
+            },
+            "last_room_name": None,
+            "updated_at": now,
+        },
+        {
+            "id": "OPD-106",
+            "patient_name": "Kavita Nair",
+            "age_sex": "34F",
+            "city": "Udupi",
+            "insurer": "New India Assurance",
+            "policy_no": "NIA-KA-772910",
+            "estimated_bill_inr": 64000,
+            "status": "signed_off",
+            "dpdp_consent": {
+                "granted": True,
+                "mode": "Voice Verbal Consent (Hey Koala)",
+                "timestamp": now,
+                "purpose": "Emergency Surgical OPD & Cashless Pre-Auth",
+            },
+            "intake": {
+                "chief_complaint": "Acute right lower abdominal pain & low fever",
+                "duration": "18 hours",
+                "triage_level": "Emergency",
+                "red_flags": ["Right iliac fossa rebound tenderness"],
+                "allergies": "None",
+                "language_detected": "en-IN / Malayalam",
+                "transcript": "Patient reported sharp lower-right abdominal pain worsening over 18 hours with mild fever.",
+            },
+            "doctor_dictation": (
+                "34F Kavita Nair, acute RIF tenderness with positive rebound. BP 118/76, HR 98, Temp 100.8F. "
+                "WBC 14,200 and USG Abdomen confirms acute non-compressible appendix 9mm. Emergency lap appendicectomy "
+                "planned under New India Assurance cashless."
+            ),
+            "soap": {
+                "subjective": "34F with 18h acute right iliac fossa pain and low-grade fever.",
+                "objective": "Vitals: BP 118/76, HR 98, Temp 100.8F. RIF rebound tenderness. CBC WBC 14,200/cumm; USG Abdomen confirms 9mm acute appendicitis.",
+                "assessment": "Acute Appendicitis (K35.80) requiring emergency surgical intervention.",
+                "plan": "NPO, IV antibiotics, emergency laparoscopic appendicectomy, cashless pre-auth cleared.",
+            },
+            "icd_codes": [
+                {"code": "K35.80", "description": "Acute appendicitis"},
+            ],
+            "tpa_audit": {
+                "claim_readiness_pct": 97,
+                "denial_risk_pct": 3,
+                "estimated_deduction_at_risk_inr": 0,
+                "rule_reference": "GIPSA / New India Cashless Emergency Surgical Guidelines",
+                "checked_items": [
+                    "USG Abdomen 9mm acute appendicitis proof documented",
+                    "WBC count 14,200/cumm documented",
+                    "Baseline vitals & RIF tenderness exam documented",
+                    "Emergency surgical plan documented",
+                ],
+                "missing_items": [],
+                "suggested_follow_up_question": "",
+            },
+            "guardrails": {
+                "autonomous_diagnosis_blocked": True,
+                "autonomous_prescription_blocked": True,
+                "doctor_signoff_required": True,
+                "doctor_signed_off": True,
+                "pii_masked_for_llm": True,
+                "confidence_score": 0.96,
+                "checks": [
+                    {"rule": "DPDP Consent Gate", "status": "PASS", "detail": "Verbal consent logged"},
+                    {"rule": "Doctor Sign-Off Lock", "status": "PASS", "detail": "Signed off by Attending Surgeon"},
+                    {"rule": "TPA Proof Completeness", "status": "PASS", "detail": "All 4 emergency surgical proofs verified"},
+                ],
+            },
+            "last_room_name": None,
+            "updated_at": now,
+        },
+    ]
+
+
+def fresh_seed_map() -> dict[str, dict]:
+    return {item["id"]: deepcopy(item) for item in get_seed_encounters()}
