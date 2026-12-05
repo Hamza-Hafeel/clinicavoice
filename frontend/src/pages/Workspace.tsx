@@ -1059,8 +1059,18 @@ export default function Workspace() {
 
               <div ref={transcriptBoxRef} className="mt-4 max-h-80 space-y-2.5 overflow-y-auto" aria-live="polite">
                 {liveCallState !== 'idle' && (
-                  <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-2.5 text-xs text-teal-950">
-                    <span className="font-semibold">Speak Now:</span> Dictate complaint, duration, vitals, ward &amp; insurer for <strong>{activeEnc.patient_name}</strong> (DPDP consent pre-authorized).
+                  <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-3 text-xs text-teal-950">
+                    <div className="font-semibold">
+                      TPA Case Open: {activeEnc.patient_name} ({activeEnc.age_sex}) · {activeEnc.insurer} · {activeEnc.ward_category || 'Semi-Private Ward'}
+                      {!selfPay && ` · ${inr(activeEnc.estimated_bill_inr || 0)}`}
+                    </div>
+                    <div className="mt-1 text-muted">
+                      {selfPay
+                        ? 'Self-Pay / Cash visit — dictate clinical summary.'
+                        : missingItems.length > 0
+                        ? `Missing for TPA (${missingItems.length}): ${missingItems.join(' · ')}`
+                        : 'All mandatory TPA proofs verified — dictate clinical update.'}
+                    </div>
                   </div>
                 )}
                 {liveSegments.length > 0 ? (
