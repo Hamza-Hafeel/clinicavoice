@@ -26,11 +26,11 @@ const steps = [
   { label: 'TPA desk', who: 'Billing & cashless desk', icon: 'shield' },
 ]
 
-const headlines = ['Speak symptoms, no typing', 'Dictate, then review', 'Clear the claim first']
+const headlines = ['1. Patient speaks symptoms', '2. Doctor dictates 20s note', '3. Clear claim before billing']
 const descs = [
-  "Patients talk to the kiosk in their own language. Consent, complaint, duration and allergies fill the doctor's triage card live.",
-  'Dictate findings for 20 seconds. ClinicaVoice structures an ABDM SOAP note with ICD-10 codes and flags anything that was not said.',
-  'The note is audited against the insurer checklist. Add the missing proofs, then approve and sign off the pre-auth packet.',
+  'Tap the mic and talk naturally. Consent, symptoms, and allergies fill the doctor’s triage card automatically.',
+  'Review the patient summary, dictate clinical findings, and generate a structured ABDM SOAP note in seconds.',
+  'Catch missing proofs before submitting to the insurer. Confirm vitals or labs, then sign and export the claim packet.',
 ]
 const scenes = [KioskScene, ScribeScene, ClaimScene]
 
@@ -465,7 +465,7 @@ export default function Workspace() {
         {encounters.map((q) => {
           const active = q.id === activeEnc?.id
           const r = q.tpa_audit?.claim_readiness_pct ?? 0
-          const qStatus = q.guardrails?.doctor_signed_off ? 'Signed' : r >= 85 ? `${r}% Ready` : `${r}% Risk`
+          const qStatus = q.guardrails?.doctor_signed_off ? 'Signed' : r >= 85 ? 'Ready' : `${r}% Needs proof`
           return (
             <li key={q.id}>
               <button
@@ -538,7 +538,7 @@ export default function Workspace() {
           </div>
           <div className="ml-auto flex items-center gap-2">
             <Pill tone={health?.voice_ready && health?.ai_ready ? 'white' : 'amber'} className="hidden sm:inline-flex">
-              {liveCallState === 'live' ? `Voice: ${agentStatus}` : 'Hey Koala · Bedrock · Zespan'}
+              {liveCallState === 'live' ? `Voice: ${agentStatus}` : 'Voice & AI Ready'}
             </Pill>
             <Pill tone="white" className="hidden md:inline-flex">
               CoastalCare OPD · Mangaluru
@@ -554,25 +554,25 @@ export default function Workspace() {
           ))}
         </div>
 
-        <section key={step} className="relative grid items-center gap-10 px-5 pb-36 pt-8 lg:grid-cols-[1.1fr_1fr] lg:px-8 lg:pt-10">
+        <section key={step} className="relative grid items-center gap-6 px-5 pb-24 pt-5 lg:grid-cols-[1.2fr_0.8fr] lg:px-8 lg:pt-6">
           <div className="animate-rise">
             <Kicker light>
               Step {step + 1} of 3 · {steps[step].who}
             </Kicker>
-            <h1 className="mt-4 font-display text-[46px] leading-[0.95] tracking-tight sm:text-[64px]">{headlines[step]}</h1>
-            <p className="mt-4 max-w-xl text-lg leading-relaxed text-teal-50/90">{descs[step]}</p>
-            <div className="mt-7 flex flex-wrap items-center gap-4">
-              <Seal value={`${readiness}%`} label="TPA ready" className="size-[88px]" />
+            <h1 className="mt-2.5 font-display text-[38px] leading-[0.98] tracking-tight sm:text-[52px]">{headlines[step]}</h1>
+            <p className="mt-2.5 max-w-xl text-base leading-relaxed text-teal-50/90">{descs[step]}</p>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Seal value={`${readiness}%`} label="TPA ready" className="size-[76px]" />
               <Seal
                 value={missingItems.length ? inr(activeEnc?.tpa_audit?.estimated_deduction_at_risk_inr || 26500) : '₹0'}
                 label="at risk"
                 tone="white"
-                className="size-[88px]"
+                className="size-[76px]"
               />
-              <Seal value={`${step + 1}/3`} label="step" tone="white" className="size-[88px]" />
+              <Seal value={`${step + 1}/3`} label="step" tone="white" className="size-[76px]" />
             </div>
           </div>
-          <div className="relative hidden h-[360px] animate-rise lg:block" style={{ animationDelay: '.15s' }}>
+          <div className="relative hidden h-[240px] animate-rise lg:block" style={{ animationDelay: '.15s' }}>
             {(() => {
               const Scene = scenes[step]
               return <Scene />
@@ -582,45 +582,49 @@ export default function Workspace() {
         <Swoosh fill="#EFF9F9" />
       </div>
 
-      <main className="relative z-10 -mt-24 px-5 pb-12 lg:px-8">
+      <main className="relative z-10 -mt-16 px-5 pb-12 lg:px-8">
         {step === 0 && (
           <div className="grid gap-6 xl:grid-cols-[1.15fr_1fr]">
             <Panel className="p-6">
               <PanelTitle aside={listening || liveCallState === 'live' ? <WaveBars n={8} /> : <Pill tone="white">EN · HI · KN · ML</Pill>}>
-                Kiosk intake call
+                Patient voice check-in
               </PanelTitle>
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-teal-50 p-4">
                 <div className="flex items-center gap-4">
                   <button
-                    onClick={() => {
-                      if (liveCallState === 'live') return stopLiveHeyKoalaCall()
-                      if (intakeDone && !listening) setLines(0)
-                      setListening((l) => !l || intakeDone)
-                    }}
-                    className={cx('relative grid size-16 shrink-0 place-items-center rounded-full text-white shadow-glow transition active:scale-95', listening || liveCallState === 'live' ? 'bg-alert' : 'bg-teal-700')}
-                    aria-label={listening ? 'Pause intake call' : 'Start intake call'}
+                    onClick={() => (liveCallState === 'live' ? stopLiveHeyKoalaCall() : startLiveHeyKoalaCall('patient_intake'))}
+                    disabled={liveCallState === 'connecting'}
+                    className={cx('relative grid size-16 shrink-0 place-items-center rounded-full text-white shadow-glow transition active:scale-95', liveCallState === 'live' ? 'bg-alert' : 'bg-teal-700')}
+                    aria-label={liveCallState === 'live' ? 'End voice call' : 'Start live voice call'}
                   >
-                    {(listening || liveCallState === 'live') && <span className="absolute inset-0 animate-pulse-ring rounded-full bg-alert" />}
-                    <Icon name="mic" className="relative size-7" />
+                    {liveCallState === 'live' && <span className="absolute inset-0 animate-pulse-ring rounded-full bg-alert" />}
+                    <Icon name={liveCallState === 'live' ? 'phone' : 'mic'} className="relative size-7" />
                   </button>
                   <div className="min-w-0">
                     <div className="font-display text-2xl text-teal-950">
-                      {liveCallState === 'live' ? 'Live voice active' : listening ? 'Listening' : intakeDone ? 'Intake complete' : 'Tap to replay / start'}
+                      {liveCallState === 'live'
+                        ? `Agent ${agentStatus}… (Tap to end)`
+                        : liveCallState === 'connecting'
+                        ? 'Connecting voice room…'
+                        : 'Tap mic to start voice check-in'}
                     </div>
                     <div className="text-sm text-muted">
-                      {activeRoom ? `Room: ${activeRoom}` : 'Sarvam multilingual STT · Krisp Viva noise filter'}
+                      {liveCallState === 'live'
+                        ? 'Speak naturally — consent & symptoms fill automatically'
+                        : 'Real-time voice AI · Background crowd noise filtered'}
                     </div>
                   </div>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={liveCallState === 'connecting'}
-                  onClick={() => (liveCallState === 'live' ? stopLiveHeyKoalaCall() : startLiveHeyKoalaCall('patient_intake'))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (intakeDone && !listening) setLines(0)
+                    setListening((l) => !l || intakeDone)
+                  }}
+                  className="text-xs font-semibold text-teal-800 underline hover:text-teal-950"
                 >
-                  <Icon name="phone" className="size-4" />
-                  {liveCallState === 'live' ? 'End Hey Koala' : liveCallState === 'connecting' ? 'Connecting…' : 'Live Hey Koala Call'}
-                </Button>
+                  {listening ? 'Pause sample' : 'Preview sample script'}
+                </button>
               </div>
               <div className="mt-5 max-h-80 space-y-3 overflow-y-auto" aria-live="polite">
                 {liveSegments.length > 0 ? (
@@ -925,11 +929,11 @@ export default function Workspace() {
                     <div className="mt-5 flex flex-wrap gap-3 border-t border-teal-100 pt-5">
                       {missingItems.length > 0 && (
                         <Button onClick={applyMacro} disabled={auditing}>
-                          <Icon name="spark" className="size-4" /> Apply quick macro: vitals &amp; lab report
+                          <Icon name="spark" className="size-4" /> Auto-fill missing vitals &amp; lab report
                         </Button>
                       )}
                       <Button variant={missingItems.length ? 'outline' : 'primary'} disabled={missingItems.length > 0 || auditing || signing} onClick={handleSignOff}>
-                        <Icon name="check" className="size-4" /> {signing ? 'Signing…' : 'Approve & sign off'}
+                        <Icon name="check" className="size-4" /> {signing ? 'Signing…' : 'Sign & clear claim'}
                       </Button>
                     </div>
                   </Panel>
@@ -966,8 +970,8 @@ export default function Workspace() {
 
                 {/* Compact Live Zespan & DPDP Telemetry Feed */}
                 <Panel className="p-6 no-print">
-                  <PanelTitle aside={<Pill tone="white">{traces.length} live events</Pill>}>
-                    Zespan &amp; DPDP audit trail
+                  <PanelTitle aside={<Pill tone="white">{traces.length} events</Pill>}>
+                    Safety, Privacy &amp; Audit Log
                   </PanelTitle>
                   <div className="max-h-56 space-y-2 overflow-y-auto">
                     {traces.slice(0, 8).map((t) => (
