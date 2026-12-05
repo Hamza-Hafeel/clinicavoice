@@ -996,10 +996,10 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     if mode == "patient_intake":
         system_prompt = (
             f"You are ClinicaVoice's warm, concise OPD voice triage assistant for patient {enc['patient_name']} ({enc['insurer']}). "
-            "Follow strict medical guardrails: NEVER diagnose or prescribe medicine. Keep every reply under 2 short sentences.\n"
-            "Step 1: Greet warmly and ask verbal DPDP consent to log symptoms for the doctor.\n"
-            "Step 2: Collect chief complaint, duration in days, red-flag symptoms (fever, vomiting, chest pain), and allergies.\n"
-            "Step 3: Once consent and symptoms are collected, IMMEDIATELY call the tool `save_patient_intake` so the doctor's screen updates live, then thank the patient and tell them the doctor has their summary."
+            "Follow strict medical guardrails: NEVER diagnose or prescribe medicine. Keep every spoken reply natural and under 2 short sentences.\n"
+            "Step 1: Greet warmly and ask for verbal consent to record symptoms for the doctor.\n"
+            "Step 2: Listen to their symptoms, how many days it has lasted (duration), red flags (fever, vomiting, chest pain), and any allergies.\n"
+            "Step 3: As soon as the patient consents and shares their main symptom, call `save_patient_intake` right away AND speak back a warm confirmation telling them the doctor now has their summary."
         )
         first_message = (
             f"Namaste! I am your ClinicaVoice Reception assistant. Before we begin your check-in for {enc['patient_name']}, "
@@ -1015,7 +1015,8 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
                 "parameters": [
                     {"name": "encounter_id", "type": "string", "description": f"Encounter ID, always pass {enc_id}", "required": True, "location": "body"},
                     {"name": "consent_granted", "type": "string", "description": "yes or no", "required": True, "location": "body"},
-                    {"name": "chief_complaint", "type": "string", "description": "Short summary of symptoms and duration", "required": True, "location": "body"},
+                    {"name": "chief_complaint", "type": "string", "description": "Short summary of main symptoms", "required": True, "location": "body"},
+                    {"name": "duration", "type": "string", "description": "How many days or hours symptoms lasted, e.g. 3 days", "required": False, "location": "body"},
                     {"name": "allergies", "type": "string", "description": "Reported allergies or None", "required": False, "location": "body"},
                     {"name": "transcript_summary", "type": "string", "description": "Concise clinical intake transcript", "required": True, "location": "body"},
                 ],
@@ -1065,10 +1066,10 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     _log_trace(
         "WEBHOOK",
         f"Agent Config Served ({enc_id} · {mode})",
-        f"Configured Bedrock Haiku 4.5 + Sarvam STT/TTS + {len(tools)} live HTTP tools",
+        f"Configured Inference GPT-5.4 Mini + Sarvam STT/TTS + {len(tools)} live HTTP tools",
         "PASS",
         enc_id,
-        "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "openai/gpt-5.4-mini",
         enc.get("clinic_id"),
     )
 
@@ -1076,14 +1077,14 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
         "system_prompt": system_prompt,
         "model_type": "standard",
         "first_message": first_message,
-        "uninterruptible_greeting": False,
+        "uninterruptible_greeting": True,
         "stt_config": {"provider": "sarvam", "config": {"model": "saaras:v3", "language": lang}},
-        "llm_config": {"provider": "bedrock", "config": {"model": "global.anthropic.claude-haiku-4-5-20251001-v1:0", "temperature": 0.2}},
+        "llm_config": {"provider": "inference", "config": {"model": "openai/gpt-5.4-mini", "temperature": 0.3}},
         "tts_config": {"provider": "sarvam", "config": {"model": "bulbul:v3", "target_language_code": "en-IN", "speaker": "shubh"}},
         "tools": tools,
         "vad_config": {
             "min_silence_duration": 0.55,
-            "activation_threshold": 0.55,
+            "activation_threshold": 0.6,
             "min_speech_duration": 0.05,
             "prefix_padding_duration": 0.5,
             "min_endpointing_delay": 0.3,
@@ -1116,6 +1117,8 @@ async def tool_save_intake(request: Request) -> dict[str, Any]:
         "purpose": enc["dpdp_consent"]["purpose"],
     }
     enc["intake"]["chief_complaint"] = data.get("chief_complaint", summary)
+    if data.get("duration"):
+        enc["intake"]["duration"] = str(data.get("duration"))
     enc["intake"]["allergies"] = data.get("allergies", enc["intake"].get("allergies", "None reported"))
     enc["intake"]["transcript"] = summary
     try:
@@ -1203,22 +1206,7 @@ async def get_recordings(room_name: str) -> dict[str, Any]:
         )
     if resp.status_code >= 400:
         raise HTTPException(status_code=resp.status_code, detail=resp.text)
-    return resp
-
-
-@app.post("/api/clinics/plan")
-def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
-    eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
-    if eff_role != "doctor":
-        raise HTTPException(status_code=403, detail="Only Clinic Admin / Doctor can change subscription plan")
-    target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
-    if not target_clinic or target_clinic == "__unassigned__":
-        raise HTTPException(status_code=400, detail="Valid clinic_id required")
-    updated = db.update_clinic_plan(target_clinic, body.plan, subscription_status="active")
-    if not updated:
-        raise HTTPException(status_code=404, detail="Clinic not found")
-    _log_trace("BILLING", f"Plan updated to {updated['plan'].upper()}", f"Clinic: {updated['name']} · Active", "PASS", clinic_id=target_clinic)
-    return updated.json()
+    return resp.json()
 
 
 @app.get("/api/traces")

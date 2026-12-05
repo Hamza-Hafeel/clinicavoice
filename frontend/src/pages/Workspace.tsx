@@ -100,6 +100,7 @@ export default function Workspace() {
   const [liveCallState, setLiveCallState] = useState<'idle' | 'connecting' | 'live'>('idle')
   const [agentStatus, setAgentStatus] = useState<CallStatus | 'idle' | 'connecting'>('idle')
   const [liveSegments, setLiveSegments] = useState<TranscriptSegment[]>([])
+  const [callMuted, setCallMuted] = useState(false)
   const [activeRoom, setActiveRoom] = useState<string | null>(null)
 
   const [dictation, setDictation] = useState('')
@@ -127,6 +128,9 @@ export default function Workspace() {
 
   const recRef = useRef<SpeechRec | null>(null)
   const koalaRef = useRef<HeyKoalaCall | null>(null)
+  const liveSegmentsRef = useRef<TranscriptSegment[]>([])
+  const liveModeRef = useRef<'patient_intake' | 'doctor_scribe' | null>(null)
+  const transcriptBoxRef = useRef<HTMLDivElement | null>(null)
 
   const isGoogleAuthed = Boolean(auth?.authenticated && auth.user?.clinic_id)
 
@@ -244,10 +248,14 @@ export default function Workspace() {
     if (!activeEnc) return
     setLiveCallState('connecting')
     setAgentStatus('connecting')
+    setCallMuted(false)
     setLiveSegments([])
+    liveSegmentsRef.current = []
+    liveModeRef.current = mode
+    const callEncounterId = activeEnc.id
     try {
       const res = await startVoiceSession({
-        encounter_id: activeEnc.id,
+        encounter_id: callEncounterId,
         mode,
         noise_cancellation_provider: 'krisp_viva',
         language: 'unknown',
@@ -258,27 +266,50 @@ export default function Workspace() {
       const call = new HeyKoalaCall()
       koalaRef.current = call
 
+      const flushSpokenIntakeIfNeeded = async () => {
+        if (liveModeRef.current !== 'patient_intake') return
+        const spokenUser = liveSegmentsRef.current
+          .filter((s) => s.speaker === 'user' && s.text.trim())
+          .map((s) => s.text.trim())
+          .join(' ')
+        if (!spokenUser) return
+        try {
+          await analyzeEncounter(
+            callEncounterId,
+            { intake_transcript: spokenUser, dpdp_consent_granted: true },
+            activeClinicId,
+            staffRole,
+          )
+        } catch {}
+      }
+
       call.on('status', (s) => {
         setAgentStatus(s)
         if (s === 'listening' || s === 'thinking' || s === 'speaking') {
           setLiveCallState('live')
         } else if (s === 'ended') {
           setLiveCallState('idle')
-          refreshAll()
+          flushSpokenIntakeIfNeeded().finally(refreshAll)
         }
       })
+
+      call.on('muted', (m) => setCallMuted(m))
 
       call.on('transcript', (seg) => {
         setLiveSegments((prev) => {
           const idx = prev.findIndex((x) => x.id === seg.id)
-          if (idx === -1) return [...prev, seg]
-          const next = [...prev]
-          next[idx] = seg
+          const next = idx === -1 ? [...prev, seg] : prev.map((x, i) => (i === idx ? seg : x))
+          liveSegmentsRef.current = next
           return next
         })
         if (mode === 'doctor_scribe' && seg.final && seg.speaker === 'user' && seg.text.trim()) {
           setDictation((prev) => `${prev.trim()} ${seg.text.trim()}`.trim())
         }
+        requestAnimationFrame(() => {
+          if (transcriptBoxRef.current) {
+            transcriptBoxRef.current.scrollTop = transcriptBoxRef.current.scrollHeight
+          }
+        })
       })
 
       call.on('error', (err) => {
@@ -290,7 +321,7 @@ export default function Workspace() {
       call.on('ended', () => {
         setLiveCallState('idle')
         setAgentStatus('ended')
-        refreshAll()
+        flushSpokenIntakeIfNeeded().finally(refreshAll)
       })
 
       await call.start({ token: res.token })
@@ -301,6 +332,12 @@ export default function Workspace() {
       setAgentStatus('idle')
       setNotice(err instanceof Error ? err.message : 'Unable to start voice session')
     }
+  }
+
+  const toggleCallMute = async () => {
+    try {
+      await koalaRef.current?.toggleMute()
+    } catch {}
   }
 
   const stopLiveHeyKoalaCall = () => {
@@ -948,19 +985,30 @@ export default function Workspace() {
                     <div className="text-xs text-muted">EN · HI · KN · ML supported</div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (intakeDone && !listening) setLines(0)
-                    setListening((l) => !l || intakeDone)
-                  }}
-                  className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50"
-                >
-                  {listening ? 'Pause' : 'Sample intake'}
-                </button>
+                <div className="flex items-center gap-2">
+                  {liveCallState === 'live' && (
+                    <button
+                      type="button"
+                      onClick={toggleCallMute}
+                      className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50"
+                    >
+                      {callMuted ? 'Unmute Mic' : 'Mute Mic'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (intakeDone && !listening) setLines(0)
+                      setListening((l) => !l || intakeDone)
+                    }}
+                    className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50"
+                  >
+                    {listening ? 'Pause' : 'Sample intake'}
+                  </button>
+                </div>
               </div>
 
-              <div className="mt-4 max-h-80 space-y-2.5 overflow-y-auto" aria-live="polite">
+              <div ref={transcriptBoxRef} className="mt-4 max-h-80 space-y-2.5 overflow-y-auto" aria-live="polite">
                 {liveSegments.length > 0 ? (
                   liveSegments.map((seg) => (
                     <div key={seg.id} className={cx('flex', seg.speaker === 'user' && 'justify-end')}>
