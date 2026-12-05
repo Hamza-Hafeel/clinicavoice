@@ -8,7 +8,7 @@ const nav = [
   { href: '#how', label: 'How it works' },
   { href: '#claim-check', label: 'Claim check' },
   { href: '#safety', label: 'Safety' },
-  { href: '#pricing', label: 'Pricing' },
+  { href: '/plans', label: 'Plans & Features' },
   { href: '#faq', label: 'FAQ' },
 ]
 
@@ -270,6 +270,11 @@ function Hero() {
         ))}
       </div>
       <style>{'@keyframes progressbar{from{width:0}to{width:100%}}'}</style>
+      <div className="mt-8 text-center">
+        <a href="/plans" className="inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-4">
+          Compare every feature in Nursing Home Starter vs Hospital TPA Pro <Icon name="arrow" className="size-4" />
+        </a>
+      </div>
     </section>
   )
 }
@@ -345,6 +350,11 @@ function Problem() {
           ))}
         </div>
       </div>
+      <div className="mt-8 text-center">
+        <a href="/plans" className="inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-4">
+          Compare every feature in Nursing Home Starter vs Hospital TPA Pro <Icon name="arrow" className="size-4" />
+        </a>
+      </div>
     </section>
   )
 }
@@ -413,6 +423,11 @@ function HowItWorks() {
             </article>
           )
         })}
+      </div>
+      <div className="mt-8 text-center">
+        <a href="/plans" className="inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-4">
+          Compare every feature in Nursing Home Starter vs Hospital TPA Pro <Icon name="arrow" className="size-4" />
+        </a>
       </div>
     </section>
   )
@@ -517,6 +532,11 @@ function ClaimCheck() {
           </div>
         </div>
       </div>
+      <div className="mt-8 text-center">
+        <a href="/plans" className="inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-4">
+          Compare every feature in Nursing Home Starter vs Hospital TPA Pro <Icon name="arrow" className="size-4" />
+        </a>
+      </div>
     </section>
   )
 }
@@ -573,76 +593,6 @@ function Safety() {
             ))}
           </div>
         </div>
-      </div>
-    </section>
-  )
-}
-
-function Pricing() {
-  const plans = [
-    {
-      slug: 'starter',
-      name: 'Nursing Home Starter',
-      price: '₹4,999',
-      unit: 'per hospital / month',
-      desc: 'Up to 30 beds · built for cashless nursing homes',
-      features: [
-        '20-sec voice-to-pre-auth dictation',
-        'ICD-10-CM coding & SOAP notes',
-        'Star Health, HDFC ERGO & New India checklists',
-        'DPDP consent & physician sign-off log',
-      ],
-    },
-    {
-      slug: 'pro',
-      name: 'Hospital TPA Pro',
-      price: '₹9,999',
-      unit: 'per hospital / month',
-      desc: '30–200 beds · full RMO & cashless TPA suite',
-      features: [
-        'Unlimited RMOs & TPA coordinators',
-        'Custom hospital query rulebooks',
-        'ABDM / NHCX FHIR R4 packet & A4 PDF export',
-        'Room-rent cap alerts',
-      ],
-      featured: true,
-    },
-  ]
-  return (
-    <section id="pricing" className="px-5 py-28 lg:px-8">
-      <Heading center kicker="Pricing" sub="Saving even one ₹26,500 claim pays for months of ClinicaVoice. Patients pay ₹0.">
-        Simple<span className="font-sans">,</span> hospital-ready plans
-      </Heading>
-      <div className="mx-auto mt-14 grid max-w-4xl gap-6 md:grid-cols-2">
-        {plans.map((p) => (
-          <div key={p.name} className={cx('reveal relative overflow-hidden rounded-[32px] p-9', p.featured ? 'bg-teal-banner text-white shadow-soft' : 'bg-white shadow-card ring-1 ring-teal-100')}>
-            {p.featured && <Rings className="absolute -right-24 -top-24 size-[360px]" />}
-            <div className="relative">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-[26px]">{p.name}</h3>
-                {p.featured && <Pill className="bg-white text-teal-800 ring-white">Most popular</Pill>}
-              </div>
-              <p className={cx('mt-1', p.featured ? 'text-teal-50/85' : 'text-muted')}>{p.desc}</p>
-              <div className="mt-7 flex items-baseline gap-2">
-                <span className="text-5xl font-bold tracking-tight">{p.price}</span>
-                <span className={p.featured ? 'text-teal-50/85' : 'text-muted'}>{p.unit}</span>
-              </div>
-              <ul className="mt-8 space-y-3">
-                {p.features.map((f) => (
-                  <li key={f} className="flex items-center gap-3">
-                    <span className={cx('grid size-6 place-items-center rounded-full', p.featured ? 'bg-white text-teal-700' : 'bg-teal-50 text-teal-700')}>
-                      <Icon name="check" className="size-3.5" strokeWidth={3} />
-                    </span>
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              <LinkButton href={`/#/login?plan=${p.slug}`} variant={p.featured ? 'white' : 'primary'} className="mt-9 w-full">
-                Start with {p.name}
-              </LinkButton>
-            </div>
-          </div>
-        ))}
       </div>
     </section>
   )
@@ -705,7 +655,7 @@ function Cta() {
             <LinkButton href="#/app" variant="white" size="lg">
               <Icon name="mic" /> Open TPA workspace
             </LinkButton>
-            <LinkButton href="#pricing" variant="glass" size="lg">
+            <LinkButton href="/plans" variant="glass" size="lg">
               View hospital plans
             </LinkButton>
           </div>
@@ -749,7 +699,6 @@ export default function Home() {
         <Languages />
         <ClaimCheck />
         <Safety />
-        <Pricing />
         <Faq />
         <Cta />
       </main>

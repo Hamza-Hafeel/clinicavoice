@@ -1,6 +1,7 @@
 import Home from './pages/Home'
 import { LegalPage } from './pages/Legal'
 import LoginPage from './pages/Login'
+import PlansPage from './pages/Plans'
 import Workspace from './pages/Workspace'
 import { useRoute } from './lib/hooks'
 
@@ -9,6 +10,7 @@ export default function App() {
   if (route === 'app') return <Workspace />
   if (route === 'login') return <LoginPage mode="login" />
   if (route === 'onboarding') return <LoginPage mode="onboarding" />
+  if (route === 'plans') return <PlansPage />
   if (route === 'privacy') return <LegalPage kind="privacy" />
   if (route === 'terms') return <LegalPage kind="terms" />
   return <Home />
