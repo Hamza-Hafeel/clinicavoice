@@ -1,5 +1,18 @@
+export type StaffRole = 'doctor' | 'billing' | 'reception'
+
+export type Clinic = {
+  id: string
+  name: string
+  city: string
+  default_language: string
+  attending_doctor: string
+  billing_officer: string
+  reception_desk: string
+}
+
 export type Encounter = {
   id: string
+  clinic_id?: string
   patient_name: string
   age_sex: string
   city: string
@@ -87,25 +100,49 @@ export function fetchHealth() {
   return reqJson<HealthState>('/api/health')
 }
 
-export function fetchEncounters() {
-  return reqJson<{
-    encounters: Encounter[]
-    summary: { total_encounters: number; claims_ready: number; flagged_for_proof: number; at_risk_inr: number }
-    traces: TraceEvent[]
-  }>('/api/encounters')
+export function fetchClinics() {
+  return reqJson<{ clinics: Clinic[] }>('/api/clinics')
 }
 
-export function createEncounter(body: {
-  patient_name: string
-  age_sex: string
+export function createClinic(body: {
+  name: string
   city: string
-  insurer: string
-  estimated_bill_inr: number
+  attending_doctor: string
+  billing_officer: string
+  default_language?: string
 }) {
-  return reqJson<Encounter>('/api/encounters', {
+  return reqJson<Clinic>('/api/clinics', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+  })
+}
+
+export function fetchEncounters(clinicId = 'coastalcare') {
+  return reqJson<{
+    clinic_id?: string
+    encounters: Encounter[]
+    summary: { total_encounters: number; claims_ready: number; flagged_for_proof: number; at_risk_inr: number }
+    traces: TraceEvent[]
+  }>(`/api/encounters?clinic_id=${encodeURIComponent(clinicId)}`)
+}
+
+export function createEncounter(
+  body: {
+    clinic_id?: string
+    patient_name: string
+    age_sex: string
+    city: string
+    insurer: string
+    estimated_bill_inr: number
+  },
+  clinicId = 'coastalcare',
+  role: StaffRole = 'doctor',
+) {
+  return reqJson<Encounter>('/api/encounters', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
+    body: JSON.stringify({ ...body, clinic_id: body.clinic_id || clinicId }),
   })
 }
 
@@ -117,33 +154,46 @@ export function analyzeEncounter(
     dpdp_consent_granted?: boolean
     use_smart_model?: boolean
   },
+  clinicId = 'coastalcare',
+  role: StaffRole = 'doctor',
 ) {
   return reqJson<Encounter>(`/api/encounters/${encodeURIComponent(encounterId)}/analyze`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
     body: JSON.stringify(body),
   })
 }
 
-export function resolveEncounterGap(encounterId: string, addendum_text: string) {
+export function resolveEncounterGap(
+  encounterId: string,
+  addendum_text: string,
+  clinicId = 'coastalcare',
+  role: StaffRole = 'doctor',
+) {
   return reqJson<Encounter>(`/api/encounters/${encodeURIComponent(encounterId)}/resolve-gap`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
     body: JSON.stringify({ addendum_text }),
   })
 }
 
-export function signOffEncounter(encounterId: string, doctor_name = 'Dr. Arvind Kamath (Attending)') {
+export function signOffEncounter(
+  encounterId: string,
+  doctor_name = 'Dr. Arvind Kamath (Attending)',
+  clinicId = 'coastalcare',
+  role: StaffRole = 'doctor',
+) {
   return reqJson<Encounter>(`/api/encounters/${encodeURIComponent(encounterId)}/signoff`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
     body: JSON.stringify({ doctor_name }),
   })
 }
 
-export function resetEncounter(encounterId: string) {
+export function resetEncounter(encounterId: string, clinicId = 'coastalcare', role: StaffRole = 'doctor') {
   return reqJson<Encounter>(`/api/encounters/${encodeURIComponent(encounterId)}/reset`, {
     method: 'POST',
+    headers: { 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
   })
 }
 

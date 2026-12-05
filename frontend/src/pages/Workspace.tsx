@@ -6,15 +6,19 @@ import { initialResolved, inr, intakeFields, intakeScript, proofs, type ProofId 
 import { readInitialStep } from '../lib/hooks'
 import {
   analyzeEncounter,
+  createClinic,
   createEncounter,
+  fetchClinics,
   fetchEncounters,
   fetchHealth,
   resetEncounter,
   resolveEncounterGap,
   signOffEncounter,
   startVoiceSession,
+  type Clinic,
   type Encounter,
   type HealthState,
+  type StaffRole,
   type TraceEvent,
 } from '../lib/api'
 
@@ -84,6 +88,9 @@ function PanelTitle({ children, aside }: { children: ReactNode; aside?: ReactNod
 
 export default function Workspace() {
   const [step, setStep] = useState<Step>(readInitialStep)
+  const [clinics, setClinics] = useState<Clinic[]>([])
+  const [activeClinicId, setActiveClinicId] = useState('coastalcare')
+  const [staffRole, setStaffRole] = useState<StaffRole>('doctor')
   const [encounters, setEncounters] = useState<Encounter[]>([])
   const [selectedId, setSelectedId] = useState('OPD-104')
   const [traces, setTraces] = useState<TraceEvent[]>([])
@@ -105,22 +112,38 @@ export default function Workspace() {
   const [auditing, setAuditing] = useState(false)
   const [signing, setSigning] = useState(false)
   const [newPatientOpen, setNewPatientOpen] = useState(false)
+  const [newClinicOpen, setNewClinicOpen] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
 
   const recRef = useRef<SpeechRec | null>(null)
   const koalaRef = useRef<HeyKoalaCall | null>(null)
 
+  const activeClinic: Clinic = clinics.find((c) => c.id === activeClinicId) || {
+    id: activeClinicId,
+    name: 'CoastalCare Multispecialty',
+    city: 'Mangaluru',
+    default_language: 'Kannada',
+    attending_doctor: 'Dr. Arvind Kamath',
+    billing_officer: 'Meera Rao (TPA Desk)',
+    reception_desk: 'Front Desk',
+  }
+
   const refreshAll = useCallback(async () => {
     try {
-      const [encRes, healthRes] = await Promise.all([fetchEncounters(), fetchHealth()])
+      const [encRes, healthRes, clinicsRes] = await Promise.all([
+        fetchEncounters(activeClinicId),
+        fetchHealth(),
+        fetchClinics(),
+      ])
       setEncounters(encRes.encounters)
       setTraces(encRes.traces || [])
       setTotalAtRisk(encRes.summary?.at_risk_inr ?? 0)
       setHealth(healthRes)
+      if (clinicsRes?.clinics) setClinics(clinicsRes.clinics)
     } catch {
       // Keep current state cleanly if a poll momentarily fails
     }
-  }, [])
+  }, [activeClinicId])
 
   useEffect(() => {
     refreshAll()
@@ -280,10 +303,15 @@ export default function Workspace() {
     if (!dictation.trim()) setDictation(text)
     setSoapState('loading')
     try {
-      const updated = await analyzeEncounter(activeEnc.id, {
-        doctor_dictation: text,
-        dpdp_consent_granted: true,
-      })
+      const updated = await analyzeEncounter(
+        activeEnc.id,
+        {
+          doctor_dictation: text,
+          dpdp_consent_granted: true,
+        },
+        activeClinicId,
+        staffRole,
+      )
       setEncounters((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
       setSoapState('done')
       await refreshAll()
@@ -300,7 +328,7 @@ export default function Workspace() {
     if (!text) return
     setAuditing(true)
     try {
-      const updated = await resolveEncounterGap(activeEnc.id, text)
+      const updated = await resolveEncounterGap(activeEnc.id, text, activeClinicId, staffRole)
       setEncounters((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
       setAddenda((a) => [...a, text])
       setAddendum('')
@@ -320,7 +348,7 @@ export default function Workspace() {
       'Baseline vitals recorded (BP 118/76, HR 88, Temp 99.8F) and formal diagnostic lab report attached.'
     setAuditing(true)
     try {
-      const updated = await resolveEncounterGap(activeEnc.id, macroText)
+      const updated = await resolveEncounterGap(activeEnc.id, macroText, activeClinicId, staffRole)
       setEncounters((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
       setAddenda((a) => [...a, macroText])
       await refreshAll()
@@ -336,7 +364,12 @@ export default function Workspace() {
     if (!activeEnc) return
     setSigning(true)
     try {
-      const updated = await signOffEncounter(activeEnc.id, 'Dr. Arvind Kamath (Attending)')
+      const updated = await signOffEncounter(
+        activeEnc.id,
+        `${activeClinic.attending_doctor} (Attending)`,
+        activeClinicId,
+        staffRole,
+      )
       setEncounters((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
       await refreshAll()
       setNotice(`Signed off ${updated.id} · Zespan approval span logged`)
@@ -350,7 +383,7 @@ export default function Workspace() {
   const resetAll = async () => {
     if (activeEnc && ['OPD-104', 'OPD-105', 'OPD-106'].includes(activeEnc.id)) {
       try {
-        await resetEncounter(activeEnc.id)
+        await resetEncounter(activeEnc.id, activeClinicId, staffRole)
         await refreshAll()
       } catch {}
     }
@@ -431,7 +464,32 @@ export default function Workspace() {
         </button>
       </div>
 
-      <div className="relative mt-8 text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-100">Encounter flow</div>
+      <div className="relative mt-6">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-100">Clinic workspace</span>
+          <button onClick={() => setNewClinicOpen(true)} className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold hover:bg-white/25">
+            + Clinic
+          </button>
+        </div>
+        <select
+          aria-label="Clinic workspace"
+          value={activeClinicId}
+          onChange={(e) => {
+            setActiveClinicId(e.target.value)
+            setLines(0)
+            setAddenda([])
+          }}
+          className="mt-2 h-10 w-full rounded-xl bg-white/15 px-3 text-sm font-semibold text-white outline-none ring-1 ring-white/25 focus:bg-teal-900"
+        >
+          {(clinics.length ? clinics : [activeClinic]).map((c) => (
+            <option key={c.id} value={c.id} className="bg-teal-950 text-white">
+              {c.name} ({c.city})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="relative mt-6 text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-100">Encounter flow</div>
       <nav className="relative mt-3 space-y-1.5" aria-label="Workflow steps">
         {steps.map((s, i) => {
           const active = step === i
@@ -540,9 +598,22 @@ export default function Workspace() {
             <Pill tone={health?.voice_ready && health?.ai_ready ? 'white' : 'amber'} className="hidden sm:inline-flex">
               {liveCallState === 'live' ? `Voice: ${agentStatus}` : 'Voice & AI Ready'}
             </Pill>
-            <Pill tone="white" className="hidden md:inline-flex">
-              CoastalCare OPD · Mangaluru
+            <Pill tone="white" className="hidden lg:inline-flex">
+              {activeClinic.name} · {activeClinic.city}
             </Pill>
+            <label className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-teal-950 shadow-soft">
+              <span className="text-muted">Role:</span>
+              <select
+                aria-label="Staff role"
+                value={staffRole}
+                onChange={(e) => setStaffRole(e.target.value as StaffRole)}
+                className="bg-transparent font-semibold text-teal-900 outline-none cursor-pointer"
+              >
+                <option value="doctor">{activeClinic.attending_doctor} (Doctor)</option>
+                <option value="billing">{activeClinic.billing_officer} (Billing)</option>
+                <option value="reception">{activeClinic.reception_desk} (Reception)</option>
+              </select>
+            </label>
           </div>
         </header>
 
@@ -870,8 +941,10 @@ export default function Workspace() {
                   </span>
                   <div>
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Attending physician</div>
-                    <div className="font-semibold text-teal-950">{activeEnc.guardrails?.signed_by || 'Dr. Arvind Kamath'}</div>
-                    <div className="text-sm text-muted">CoastalCare OPD · Mangaluru</div>
+                    <div className="font-semibold text-teal-950">{activeEnc.guardrails?.signed_by || activeClinic.attending_doctor}</div>
+                    <div className="text-sm text-muted">
+                      {activeClinic.name} · {activeClinic.city}
+                    </div>
                   </div>
                 </Panel>
               </div>
@@ -926,13 +999,32 @@ export default function Workspace() {
                         ))}
                       </ul>
                     )}
+                    {staffRole !== 'doctor' && (
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-alert-soft px-4 py-3 text-sm text-teal-950">
+                        <div className="flex items-center gap-2 font-semibold">
+                          <Icon name="lock" className="size-4 text-alert" />
+                          <span>Doctor sign-off required — currently signed in as {staffRole}.</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setStaffRole('doctor')}
+                          className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-teal-900 ring-1 ring-teal-200 hover:bg-teal-50"
+                        >
+                          Switch to Attending Doctor
+                        </button>
+                      </div>
+                    )}
                     <div className="mt-5 flex flex-wrap gap-3 border-t border-teal-100 pt-5">
                       {missingItems.length > 0 && (
                         <Button onClick={applyMacro} disabled={auditing}>
                           <Icon name="spark" className="size-4" /> Auto-fill missing vitals &amp; lab report
                         </Button>
                       )}
-                      <Button variant={missingItems.length ? 'outline' : 'primary'} disabled={missingItems.length > 0 || auditing || signing} onClick={handleSignOff}>
+                      <Button
+                        variant={missingItems.length ? 'outline' : 'primary'}
+                        disabled={missingItems.length > 0 || auditing || signing || staffRole !== 'doctor'}
+                        onClick={handleSignOff}
+                      >
                         <Icon name="check" className="size-4" /> {signing ? 'Signing…' : 'Sign & clear claim'}
                       </Button>
                     </div>
@@ -1002,6 +1094,9 @@ export default function Workspace() {
 
       {newPatientOpen && (
         <NewPatientModal
+          clinicId={activeClinicId}
+          staffRole={staffRole}
+          defaultCity={activeClinic.city}
           onClose={() => setNewPatientOpen(false)}
           onCreated={async (created) => {
             setNewPatientOpen(false)
@@ -1009,7 +1104,21 @@ export default function Workspace() {
             setSelectedId(created.id)
             setStep(0)
             setLines(0)
-            setNotice(`Registered ${created.patient_name} (${created.id})`)
+            setNotice(`Registered ${created.patient_name} (${created.id}) in ${activeClinic.name}`)
+          }}
+        />
+      )}
+
+      {newClinicOpen && (
+        <NewClinicModal
+          onClose={() => setNewClinicOpen(false)}
+          onCreated={async (clinic) => {
+            setNewClinicOpen(false)
+            setActiveClinicId(clinic.id)
+            setLines(0)
+            setAddenda([])
+            await refreshAll()
+            setNotice(`Onboarded clinic workspace: ${clinic.name}`)
           }}
         />
       )}
@@ -1018,15 +1127,21 @@ export default function Workspace() {
 }
 
 function NewPatientModal({
+  clinicId,
+  staffRole,
+  defaultCity,
   onClose,
   onCreated,
 }: {
+  clinicId: string
+  staffRole: StaffRole
+  defaultCity: string
   onClose: () => void
   onCreated: (enc: Encounter) => void
 }) {
   const [name, setName] = useState('')
   const [ageSex, setAgeSex] = useState('48M')
-  const [city, setCity] = useState('Mangaluru')
+  const [city, setCity] = useState(defaultCity || 'Mangaluru')
   const [insurer, setInsurer] = useState('Star Health')
   const [bill, setBill] = useState(45000)
   const [saving, setSaving] = useState(false)
@@ -1035,13 +1150,18 @@ function NewPatientModal({
     if (!name.trim()) return
     setSaving(true)
     try {
-      const created = await createEncounter({
-        patient_name: name.trim(),
-        age_sex: ageSex,
-        city,
-        insurer,
-        estimated_bill_inr: bill,
-      })
+      const created = await createEncounter(
+        {
+          clinic_id: clinicId,
+          patient_name: name.trim(),
+          age_sex: ageSex,
+          city,
+          insurer,
+          estimated_bill_inr: bill,
+        },
+        clinicId,
+        staffRole,
+      )
       onCreated(created)
     } finally {
       setSaving(false)
@@ -1092,6 +1212,88 @@ function NewPatientModal({
             </Button>
             <Button disabled={!name.trim() || saving} onClick={submit}>
               {saving ? 'Adding…' : 'Check in patient'}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function NewClinicModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void
+  onCreated: (clinic: Clinic) => void
+}) {
+  const [name, setName] = useState('')
+  const [city, setCity] = useState('Bengaluru')
+  const [doctor, setDoctor] = useState('Dr. Kavya Hegde')
+  const [billing, setBilling] = useState('Rohan Kulkarni (TPA Desk)')
+  const [lang, setLang] = useState('Kannada')
+  const [saving, setSaving] = useState(false)
+
+  const submit = async () => {
+    if (!name.trim()) return
+    setSaving(true)
+    try {
+      const created = await createClinic({
+        name: name.trim(),
+        city,
+        attending_doctor: doctor,
+        billing_officer: billing,
+        default_language: lang,
+      })
+      onCreated(created)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const field = 'mt-1.5 h-11 w-full rounded-2xl bg-teal-50 px-4 text-sm text-teal-950 outline-none ring-1 ring-teal-100 focus:bg-white focus:ring-2 focus:ring-teal-500'
+  return (
+    <div className="no-print fixed inset-0 z-50 grid place-items-center bg-teal-950/50 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div role="dialog" aria-modal="true" className="w-full max-w-md animate-rise overflow-hidden rounded-[28px] bg-white shadow-soft" onClick={(e) => e.stopPropagation()}>
+        <div className="bg-teal-banner px-7 py-5 text-white">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-100">Multi-tenant onboarding</div>
+          <h2 className="mt-1 font-display text-3xl">New clinic workspace</h2>
+        </div>
+        <div className="space-y-3 p-7">
+          <label className="block text-sm font-semibold text-teal-950">
+            Hospital / Clinic name
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Father Muller OPD" className={field} />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-sm font-semibold text-teal-950">
+              City
+              <input value={city} onChange={(e) => setCity(e.target.value)} className={field} />
+            </label>
+            <label className="block text-sm font-semibold text-teal-950">
+              Primary language
+              <select value={lang} onChange={(e) => setLang(e.target.value)} className={field}>
+                <option>Kannada</option>
+                <option>Hindi</option>
+                <option>Tulu</option>
+                <option>Malayalam</option>
+                <option>Tamil</option>
+              </select>
+            </label>
+          </div>
+          <label className="block text-sm font-semibold text-teal-950">
+            Attending doctor
+            <input value={doctor} onChange={(e) => setDoctor(e.target.value)} className={field} />
+          </label>
+          <label className="block text-sm font-semibold text-teal-950">
+            Billing / TPA officer
+            <input value={billing} onChange={(e) => setBilling(e.target.value)} className={field} />
+          </label>
+          <div className="mt-5 flex justify-end gap-2 pt-2">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button disabled={!name.trim() || saving} onClick={submit}>
+              {saving ? 'Creating…' : 'Create clinic workspace'}
             </Button>
           </div>
         </div>

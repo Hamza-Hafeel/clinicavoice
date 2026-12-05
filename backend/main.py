@@ -1,8 +1,9 @@
-"""ClinicaVoice Backend — Hey Koala Web Call API + AWS Bedrock Clinical & TPA Guardrails."""
+"""ClinicaVoice Backend — Multi-Tenant Hospital SaaS, RBAC, Hey Koala Web Call API, AWS Bedrock & Zespan."""
 
 from __future__ import annotations
 import hmac
 import os
+import re
 import uuid
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -10,20 +11,23 @@ from typing import Any, Optional
 
 import httpx
 from dotenv import load_dotenv, set_key
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+import db
 from bedrock_engine import analyze_clinical_transcript, record_physician_signoff_span
 from tpa_rules import fresh_seed_map
 
 ENV_PATH = os.path.join(os.path.dirname(__file__), ".env")
 load_dotenv(ENV_PATH)
 
+db.init_db()
+
 app = FastAPI(
     title="ClinicaVoice API",
-    version="1.0.0",
-    description="Voice-first OPD pre-triage, doctor ambient scribe, and TPA insurance pre-auth guardrail.",
+    version="2.0.0",
+    description="Multi-tenant OPD voice triage, ambient scribe, and cashless pre-auth guardrail.",
 )
 
 app.add_middleware(
@@ -34,8 +38,12 @@ app.add_middleware(
     ],
     allow_credentials=True,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "X-Admin-Key", "X-Webhook-Secret"],
+    allow_headers=["Content-Type", "X-Admin-Key", "X-Webhook-Secret", "X-Staff-Role", "X-Clinic-Id"],
 )
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def _verify_webhook(request: Request) -> None:
@@ -53,17 +61,23 @@ def _verify_admin(request: Request) -> None:
     if not expected or not hmac.compare_digest(supplied, expected):
         raise HTTPException(status_code=403, detail="Valid X-Admin-Key required")
 
-ENCOUNTERS: dict[str, dict[str, Any]] = fresh_seed_map()
-TRACE_LOGS: list[dict[str, Any]] = []
+
+def _check_clinic_scope(request: Request, enc: dict[str, Any]) -> None:
+    req_clinic = request.headers.get("X-Clinic-Id")
+    if req_clinic and enc.get("clinic_id") and req_clinic != enc.get("clinic_id"):
+        raise HTTPException(status_code=403, detail="Cross-clinic access denied by tenant isolation")
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _log_trace(category: str, title: str, detail: str, status: str = "PASS", encounter_id: str | None = None, model: str | None = None) -> None:
-    TRACE_LOGS.insert(
-        0,
+def _log_trace(
+    category: str,
+    title: str,
+    detail: str,
+    status: str = "PASS",
+    encounter_id: str | None = None,
+    model: str | None = None,
+    clinic_id: str | None = None,
+) -> None:
+    db.insert_trace(
         {
             "id": str(uuid.uuid4())[:8],
             "timestamp": _now_iso(),
@@ -74,25 +88,36 @@ def _log_trace(category: str, title: str, detail: str, status: str = "PASS", enc
             "encounter_id": encounter_id,
             "model": model,
         },
+        clinic_id=clinic_id,
     )
-    if len(TRACE_LOGS) > 80:
-        TRACE_LOGS.pop()
 
 
-_log_trace(
-    "SYSTEM",
-    "ClinicaVoice Clinical Compliance Engine Active",
-    "DPDP Act 2023 consent & PII masking enabled · Physician sign-off lock enforced",
-    "PASS",
-    "OPD-104",
-)
+if not db.list_traces(limit=1):
+    _log_trace(
+        "SYSTEM",
+        "ClinicaVoice Multi-Clinic Compliance Engine Active",
+        "SQLite tenant isolation, DPDP Act 2023 PII masking, RBAC sign-off lock & Zespan tracing online",
+        "PASS",
+        "OPD-104",
+        "anthropic/claude-haiku-5.5",
+        "coastalcare",
+    )
 
 
 class LiveKitConfigBody(BaseModel):
     livekit_url: str
 
 
+class CreateClinicBody(BaseModel):
+    name: str
+    city: str = "Mangaluru"
+    attending_doctor: str = "Dr. Meenakshi Pai"
+    billing_officer: str = "TPA Desk"
+    default_language: str = "en-IN"
+
+
 class CreateEncounterBody(BaseModel):
+    clinic_id: str = "coastalcare"
     patient_name: str
     age_sex: str = "45M"
     city: str = "Mangaluru"
@@ -103,7 +128,7 @@ class CreateEncounterBody(BaseModel):
 
 class StartVoiceCallBody(BaseModel):
     encounter_id: str
-    mode: str = "doctor_scribe"  # patient_intake | doctor_scribe
+    mode: str = "doctor_scribe"
     noise_cancellation_provider: str = "krisp_viva"
     language: str = "unknown"
 
@@ -133,8 +158,33 @@ def health() -> dict[str, Any]:
         "voice_ready": bool(os.getenv("HEYKOALA_API_KEY")),
         "ai_ready": bool(os.getenv("OPENROUTER_API_KEY")),
         "livekit_url_configured": bool(lk_url),
-        "encounter_count": len(ENCOUNTERS),
+        "clinic_count": len(db.list_clinics()),
+        "encounter_count": len(db.list_encounters()),
     }
+
+
+@app.get("/api/clinics")
+def list_clinics() -> dict[str, Any]:
+    return {"clinics": db.list_clinics()}
+
+
+@app.post("/api/clinics")
+def create_clinic(body: CreateClinicBody) -> dict[str, Any]:
+    slug = re.sub(r"[^a-z0-9]+", "-", body.name.lower()).strip("-")[:28] or f"clinic-{uuid.uuid4().hex[:6]}"
+    if db.get_clinic(slug):
+        slug = f"{slug}-{uuid.uuid4().hex[:4]}"
+    clinic = {
+        "id": slug,
+        "name": body.name.strip(),
+        "city": body.city.strip() or "Mangaluru",
+        "default_language": body.default_language,
+        "attending_doctor": body.attending_doctor.strip() or "Attending Physician",
+        "billing_officer": body.billing_officer.strip() or "TPA Desk",
+        "reception_desk": "OPD Reception",
+    }
+    db.upsert_clinic(clinic)
+    _log_trace("TENANT", f"New Clinic Workspace Created: {clinic['name']}", f"City: {clinic['city']} · Lead: {clinic['attending_doctor']}", "PASS", clinic_id=slug)
+    return clinic
 
 
 @app.post("/api/config/livekit")
@@ -142,7 +192,7 @@ def save_livekit_url(body: LiveKitConfigBody, request: Request) -> dict[str, Any
     _verify_admin(request)
     url = body.livekit_url.strip()
     if not (url.startswith("wss://") or url.startswith("ws://")):
-        raise HTTPException(status_code=400, detail="LiveKit URL must start with wss:// (e.g. wss://your-app.livekit.cloud)")
+        raise HTTPException(status_code=400, detail="LiveKit URL must start with wss://")
     os.environ["LIVEKIT_URL"] = url
     if os.path.exists(ENV_PATH):
         set_key(ENV_PATH, "LIVEKIT_URL", url)
@@ -151,8 +201,8 @@ def save_livekit_url(body: LiveKitConfigBody, request: Request) -> dict[str, Any
 
 
 @app.get("/api/encounters")
-def list_encounters() -> dict[str, Any]:
-    items = list(ENCOUNTERS.values())
+def list_encounters(clinic_id: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    items = db.list_encounters(clinic_id=clinic_id)
     total_at_risk = sum(
         (e.get("tpa_audit", {}).get("estimated_deduction_at_risk_inr", 0) or 0)
         for e in items
@@ -167,22 +217,23 @@ def list_encounters() -> dict[str, Any]:
             "flagged_for_proof": sum(1 for e in items if (e.get("tpa_audit", {}).get("claim_readiness_pct", 0) or 0) < 85),
             "at_risk_inr": total_at_risk,
         },
-        "traces": TRACE_LOGS[:25],
+        "traces": db.list_traces(clinic_id=clinic_id),
     }
 
 
 @app.post("/api/encounters")
 def create_encounter(body: CreateEncounterBody) -> dict[str, Any]:
-    next_num = 104 + len(ENCOUNTERS)
-    enc_id = f"OPD-{next_num}"
+    enc_id = db.next_encounter_id()
     now = _now_iso()
+    clinic = db.get_clinic(body.clinic_id) or db.list_clinics()[0]
     encounter = {
         "id": enc_id,
+        "clinic_id": clinic["id"],
         "patient_name": body.patient_name.strip(),
         "age_sex": body.age_sex.strip() or "45M",
-        "city": body.city.strip() or "Mangaluru",
+        "city": body.city.strip() or clinic["city"],
         "insurer": body.insurer.strip() or "Star Health",
-        "policy_no": body.policy_no.strip() or f"POL-{next_num}",
+        "policy_no": body.policy_no.strip() or f"POL-{enc_id.replace('OPD-', '')}",
         "estimated_bill_inr": body.estimated_bill_inr,
         "status": "awaiting_intake",
         "dpdp_consent": {
@@ -196,8 +247,8 @@ def create_encounter(body: CreateEncounterBody) -> dict[str, Any]:
             "duration": "-",
             "triage_level": "Routine",
             "red_flags": [],
-            "allergies": "Unverified",
-            "language_detected": "en-IN",
+            "allergies": "None reported",
+            "language_detected": clinic.get("default_language", "en-IN"),
             "transcript": "",
         },
         "doctor_dictation": "",
@@ -227,8 +278,15 @@ def create_encounter(body: CreateEncounterBody) -> dict[str, Any]:
         "last_room_name": None,
         "updated_at": now,
     }
-    ENCOUNTERS[enc_id] = encounter
-    _log_trace("ENCOUNTER", f"Created {enc_id} ({encounter['patient_name']})", f"Insurer: {encounter['insurer']} · Est. ₹{encounter['estimated_bill_inr']:,}", "PASS", enc_id)
+    db.save_encounter(encounter)
+    _log_trace(
+        "ENCOUNTER",
+        f"Checked in {enc_id} ({encounter['patient_name']})",
+        f"Clinic: {clinic['name']} · Insurer: {encounter['insurer']} · Est. ₹{encounter['estimated_bill_inr']:,}",
+        "PASS",
+        enc_id,
+        clinic_id=clinic["id"],
+    )
     return encounter
 
 
@@ -236,9 +294,11 @@ def create_encounter(body: CreateEncounterBody) -> dict[str, Any]:
 def reset_demo_data(encounter_id: str) -> dict[str, Any]:
     seeds = fresh_seed_map()
     if encounter_id in seeds:
-        ENCOUNTERS[encounter_id] = deepcopy(seeds[encounter_id])
-        _log_trace("SYSTEM", f"Reset {encounter_id} to Demo Baseline", "Restored pre-audit flagged state for live stage walkthrough", "PASS", encounter_id)
-        return ENCOUNTERS[encounter_id]
+        enc = deepcopy(seeds[encounter_id])
+        enc["clinic_id"] = db.ENCOUNTER_CLINIC_MAP.get(encounter_id, "coastalcare")
+        db.save_encounter(enc)
+        _log_trace("SYSTEM", f"Reset {encounter_id} to Baseline", "Restored initial intake & pre-auth audit state", "PASS", encounter_id, clinic_id=enc["clinic_id"])
+        return enc
     raise HTTPException(status_code=404, detail="Seed encounter not found")
 
 
@@ -301,6 +361,7 @@ def _apply_bedrock_analysis(encounter: dict[str, Any], intake_text: str, doctor_
         }
     )
     encounter["updated_at"] = _now_iso()
+    db.save_encounter(encounter)
 
     _log_trace(
         "BEDROCK_AUDIT",
@@ -309,15 +370,17 @@ def _apply_bedrock_analysis(encounter: dict[str, Any], intake_text: str, doctor_
         "PASS" if readiness >= 85 else "WARN",
         encounter["id"],
         meta.get("model"),
+        encounter.get("clinic_id"),
     )
     return encounter
 
 
 @app.post("/api/encounters/{encounter_id}/analyze")
-def analyze_encounter(encounter_id: str, body: AnalyzeTranscriptBody) -> dict[str, Any]:
-    enc = ENCOUNTERS.get(encounter_id)
+def analyze_encounter(encounter_id: str, body: AnalyzeTranscriptBody, request: Request) -> dict[str, Any]:
+    enc = db.get_encounter(encounter_id)
     if not enc:
         raise HTTPException(status_code=404, detail="Encounter not found")
+    _check_clinic_scope(request, enc)
 
     if body.dpdp_consent_granted is True and not enc["dpdp_consent"]["granted"]:
         enc["dpdp_consent"] = {
@@ -340,15 +403,16 @@ def analyze_encounter(encounter_id: str, body: AnalyzeTranscriptBody) -> dict[st
             use_smart_model=body.use_smart_model,
         )
     except Exception as exc:
-        _log_trace("ERROR", f"Bedrock Audit Error ({encounter_id})", str(exc), "ERROR", encounter_id)
+        _log_trace("ERROR", f"Bedrock Audit Error ({encounter_id})", str(exc), "ERROR", encounter_id, clinic_id=enc.get("clinic_id"))
         raise HTTPException(status_code=502, detail=f"AWS Bedrock reasoning error: {exc}")
 
 
 @app.post("/api/encounters/{encounter_id}/resolve-gap")
-def resolve_tpa_gap(encounter_id: str, body: ResolveGapBody) -> dict[str, Any]:
-    enc = ENCOUNTERS.get(encounter_id)
+def resolve_tpa_gap(encounter_id: str, body: ResolveGapBody, request: Request) -> dict[str, Any]:
+    enc = db.get_encounter(encounter_id)
     if not enc:
         raise HTTPException(status_code=404, detail="Encounter not found")
+    _check_clinic_scope(request, enc)
     addendum = body.addendum_text.strip()
     if not addendum:
         raise HTTPException(status_code=400, detail="Addendum text cannot be empty")
@@ -369,10 +433,17 @@ def resolve_tpa_gap(encounter_id: str, body: ResolveGapBody) -> dict[str, Any]:
 
 
 @app.post("/api/encounters/{encounter_id}/signoff")
-def signoff_encounter(encounter_id: str, body: SignOffBody) -> dict[str, Any]:
-    enc = ENCOUNTERS.get(encounter_id)
+def signoff_encounter(encounter_id: str, body: SignOffBody, request: Request) -> dict[str, Any]:
+    role = (request.headers.get("X-Staff-Role") or "doctor").lower().strip()
+    if role != "doctor":
+        _log_trace("RBAC_BLOCK", f"Blocked Sign-Off Attempt ({encounter_id})", f"Role '{role}' is not authorized; attending physician required", "WARN", encounter_id)
+        raise HTTPException(status_code=403, detail="Only an Attending Physician can approve and sign off clinical notes")
+
+    enc = db.get_encounter(encounter_id)
     if not enc:
         raise HTTPException(status_code=404, detail="Encounter not found")
+    _check_clinic_scope(request, enc)
+
     enc["guardrails"]["doctor_signed_off"] = True
     enc["guardrails"]["signed_by"] = body.doctor_name
     enc["guardrails"]["signed_at"] = _now_iso()
@@ -381,14 +452,16 @@ def signoff_encounter(encounter_id: str, body: SignOffBody) -> dict[str, Any]:
     enc["guardrails"]["checks"] = [
         c for c in enc["guardrails"]["checks"] if c["rule"] != "Doctor Sign-Off Lock"
     ] + [{"rule": "Doctor Sign-Off Lock", "status": "PASS", "detail": f"Approved by {body.doctor_name}"}]
+    db.save_encounter(enc)
+
     record_physician_signoff_span(encounter_id, body.doctor_name)
-    _log_trace("EASE_COMPLIANCE", f"Physician Sign-Off Completed ({encounter_id})", f"Locked by {body.doctor_name} · Human-in-loop span sent to Zespan", "PASS", encounter_id)
+    _log_trace("EASE_COMPLIANCE", f"Physician Sign-Off Completed ({encounter_id})", f"Locked by {body.doctor_name} · Human-in-loop span sent to Zespan", "PASS", encounter_id, clinic_id=enc.get("clinic_id"))
     return enc
 
 
 @app.post("/api/voice/start-call")
 async def start_voice_call(body: StartVoiceCallBody) -> dict[str, Any]:
-    enc = ENCOUNTERS.get(body.encounter_id)
+    enc = db.get_encounter(body.encounter_id)
     if not enc:
         raise HTTPException(status_code=404, detail="Encounter not found")
 
@@ -425,20 +498,23 @@ async def start_voice_call(body: StartVoiceCallBody) -> dict[str, Any]:
             headers={"X-API-Key": hk_key, "Content-Type": "application/json"},
         )
     if resp.status_code >= 400:
-        _log_trace("HEY_KOALA", f"webCall Failed ({body.encounter_id})", resp.text[:250], "ERROR", body.encounter_id)
+        _log_trace("HEY_KOALA", f"webCall Failed ({body.encounter_id})", resp.text[:250], "ERROR", body.encounter_id, clinic_id=enc.get("clinic_id"))
         raise HTTPException(status_code=502, detail=f"Hey Koala /webCall failed ({resp.status_code}): {resp.text}")
 
     data = resp.json()
     enc["last_room_name"] = data.get("room_name")
     enc["updated_at"] = _now_iso()
+    db.save_encounter(enc)
+
     lk_url = os.getenv("LIVEKIT_URL", "").strip()
     _log_trace(
         "HEY_KOALA",
         f"Web Call Dispatched ({body.mode})",
-        f"Room: {data.get('room_name')} · Noise filter: {body.noise_cancellation_provider} · STT: Sarvam saaras:v4 · TTS: Sarvam ishita_en_medical",
+        f"Room: {data.get('room_name')} · Noise filter: {body.noise_cancellation_provider} · STT: Sarvam saaras:v3",
         "PASS",
         body.encounter_id,
         "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+        enc.get("clinic_id"),
     )
     return {
         **data,
@@ -461,18 +537,19 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     webhook_secret = os.getenv("WEBHOOK_SECRET", "").strip()
     tool_headers = {"Content-Type": "application/json", **({"X-Webhook-Secret": webhook_secret} if webhook_secret else {})}
     secret_q = f"?secret={webhook_secret}" if webhook_secret else ""
-    enc = ENCOUNTERS.get(enc_id, next(iter(ENCOUNTERS.values())))
+
+    enc = db.get_encounter(enc_id) or (db.list_encounters() or [fresh_seed_map()["OPD-104"]])[0]
 
     if mode == "patient_intake":
         system_prompt = (
-            f"You are Ishita, ClinicaVoice's warm, concise OPD voice triage assistant for patient {enc['patient_name']} ({enc['insurer']}). "
+            f"You are ClinicaVoice's warm, concise OPD voice triage assistant for patient {enc['patient_name']} ({enc['insurer']}). "
             "Follow strict medical guardrails: NEVER diagnose or prescribe medicine. Keep every reply under 2 short sentences.\n"
             "Step 1: Greet warmly and ask verbal DPDP consent to log symptoms for the doctor.\n"
             "Step 2: Collect chief complaint, duration in days, red-flag symptoms (fever, vomiting, chest pain), and allergies.\n"
             "Step 3: Once consent and symptoms are collected, IMMEDIATELY call the tool `save_patient_intake` so the doctor's screen updates live, then thank the patient and tell them the doctor has their summary."
         )
         first_message = (
-            f"Namaste! I am Ishita from ClinicaVoice Reception. Before we begin your pre-checkup intake for {enc['patient_name']}, "
+            f"Namaste! I am your ClinicaVoice Reception assistant. Before we begin your check-in for {enc['patient_name']}, "
             "do I have your consent to share your symptoms with your doctor?"
         )
         tools = [
@@ -494,7 +571,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     else:
         missing = "; ".join(enc.get("tpa_audit", {}).get("missing_items", []) or ["None"])
         system_prompt = (
-            f"You are Ishita, ClinicaVoice's clinical dictation & TPA pre-auth assistant speaking directly with the doctor for patient {enc['patient_name']} ({enc['age_sex']}, Insurer: {enc['insurer']}). "
+            f"You are ClinicaVoice's clinical dictation & TPA pre-auth assistant speaking directly with the doctor for patient {enc['patient_name']} ({enc['age_sex']}, Insurer: {enc['insurer']}). "
             f"Current pre-auth missing items: {missing}. Keep responses ultra-brief (under 2 sentences), crisp, and doctor-respecting. Never prescribe autonomously.\n"
             "When the doctor dictates findings or clinical summary, IMMEDIATELY call `audit_doctor_soap_and_tpa` to structure the SOAP note on AWS Bedrock and check insurance rejection risks. "
             "Speak back any remaining missing proof clearly so the doctor can confirm it verbally, then call `confirm_tpa_justification` when they confirm vitals/labs."
@@ -535,10 +612,11 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     _log_trace(
         "WEBHOOK",
         f"Agent Config Served ({enc_id} · {mode})",
-        f"Configured Bedrock Haiku 4.5 + Sarvam STT/TTS (ishita_en_medical) + {len(tools)} live HTTP tools",
+        f"Configured Bedrock Haiku 4.5 + Sarvam STT/TTS + {len(tools)} live HTTP tools",
         "PASS",
         enc_id,
         "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+        enc.get("clinic_id"),
     )
 
     return {
@@ -574,7 +652,7 @@ async def tool_save_intake(request: Request) -> dict[str, Any]:
     _verify_webhook(request)
     data = await request.json()
     enc_id = data.get("encounter_id", "OPD-104")
-    enc = ENCOUNTERS.get(enc_id) or next(iter(ENCOUNTERS.values()))
+    enc = db.get_encounter(enc_id) or db.list_encounters()[0]
     consent = str(data.get("consent_granted", "yes")).lower() in ("yes", "true", "1", "granted")
     summary = data.get("transcript_summary") or data.get("chief_complaint") or "Verbal intake logged."
 
@@ -585,14 +663,15 @@ async def tool_save_intake(request: Request) -> dict[str, Any]:
         "purpose": enc["dpdp_consent"]["purpose"],
     }
     enc["intake"]["chief_complaint"] = data.get("chief_complaint", summary)
-    enc["intake"]["allergies"] = data.get("allergies", enc["intake"].get("allergies", "None"))
+    enc["intake"]["allergies"] = data.get("allergies", enc["intake"].get("allergies", "None reported"))
     enc["intake"]["transcript"] = summary
     try:
         _apply_bedrock_analysis(enc, summary, enc.get("doctor_dictation", ""))
     except Exception:
         enc["updated_at"] = _now_iso()
+        db.save_encounter(enc)
 
-    _log_trace("KOALA_TOOL", f"save_patient_intake ({enc['id']})", f"Consent: {consent} | Complaint updated live on doctor screen", "PASS", enc["id"])
+    _log_trace("KOALA_TOOL", f"save_patient_intake ({enc['id']})", f"Consent: {consent} | Complaint updated live on doctor screen", "PASS", enc["id"], clinic_id=enc.get("clinic_id"))
     return {
         "ok": True,
         "encounter_id": enc["id"],
@@ -605,7 +684,7 @@ async def tool_clinical_audit(request: Request) -> dict[str, Any]:
     _verify_webhook(request)
     data = await request.json()
     enc_id = data.get("encounter_id", "OPD-104")
-    enc = ENCOUNTERS.get(enc_id) or next(iter(ENCOUNTERS.values()))
+    enc = db.get_encounter(enc_id) or db.list_encounters()[0]
     note = data.get("doctor_note", "").strip()
     if note:
         enc["doctor_dictation"] = note
@@ -626,7 +705,7 @@ async def tool_confirm_proof(request: Request) -> dict[str, Any]:
     _verify_webhook(request)
     data = await request.json()
     enc_id = data.get("encounter_id", "OPD-104")
-    enc = ENCOUNTERS.get(enc_id) or next(iter(ENCOUNTERS.values()))
+    enc = db.get_encounter(enc_id) or db.list_encounters()[0]
     proof = data.get("confirmed_proof", "").strip()
     combined = f"{enc.get('doctor_dictation', '').strip()}\nDoctor Verbally Confirmed Proof: {proof}".strip()
     enc["doctor_dictation"] = combined
@@ -675,5 +754,5 @@ async def get_recordings(room_name: str) -> dict[str, Any]:
 
 
 @app.get("/api/traces")
-def get_traces() -> dict[str, Any]:
-    return {"traces": TRACE_LOGS[:40]}
+def get_traces(clinic_id: Optional[str] = Query(default=None)) -> dict[str, Any]:
+    return {"traces": db.list_traces(clinic_id=clinic_id)}
