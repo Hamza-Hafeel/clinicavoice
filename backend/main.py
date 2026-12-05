@@ -21,7 +21,8 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 import db
-from bedrock_engine import analyze_clinical_transcript, is_self_pay, record_physician_signoff_span
+from bedrock_engine import ai_edit_medications, analyze_clinical_transcript, is_self_pay, record_physician_signoff_span
+from clinical_formulary import check_doctor_medications_advisory
 from tpa_rules import fresh_seed_map
 
 ENV_PATH = os.path.join(os.path.dirname(__file__), ".env")
@@ -186,6 +187,12 @@ class CreateClinicBody(BaseModel):
     attending_doctor: str = "Dr. Meenakshi Pai"
     billing_officer: str = "TPA Desk"
     default_language: str = "en-IN"
+    plan: str = "pro"
+
+
+class UpdateClinicPlanBody(BaseModel):
+    plan: str = "pro"
+    clinic_id: Optional[str] = None
 
 
 class CreateEncounterBody(BaseModel):
@@ -219,6 +226,23 @@ class ResolveGapBody(BaseModel):
 
 class SignOffBody(BaseModel):
     doctor_name: str = "Dr. Arvind Kamath (Attending)"
+
+
+class MedicationItemBody(BaseModel):
+    medicine: str
+    dosage_frequency: str = ""
+    indication: str = ""
+    clinical_caution: str = ""
+    guideline_ref: str = ""
+
+
+class UpdateMedicationsBody(BaseModel):
+    medications: list[MedicationItemBody]
+
+
+class AiEditMedicationsBody(BaseModel):
+    instruction: str
+    current_medications: list[MedicationItemBody] = []
 
 
 class InviteMemberBody(BaseModel):
@@ -261,6 +285,21 @@ def auth_google_start(request: Request) -> RedirectResponse:
     resp = RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}", status_code=302)
     resp.set_cookie("cv_oauth_state", state, httponly=True, secure=True, samesite="lax", max_age=600, path="/")
     return resp
+
+
+@app.post("/api/clinics/plan")
+def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
+    eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
+    if eff_role != "doctor":
+        raise HTTPException(status_code=403, detail="Only Clinic Admin / Doctor can change subscription plan")
+    target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
+    if not target_clinic or target_clinic == "__unassigned__":
+        raise HTTPException(status_code=400, detail="Valid clinic_id required")
+    updated = db.update_clinic_plan(target_clinic, body.plan, subscription_status="active")
+    if not updated:
+        raise HTTPException(status_code=404, detail="Clinic not found")
+    _log_trace("BILLING", f"Plan updated to {updated['plan'].upper()}", f"Clinic: {updated['name']} · Active", "PASS", clinic_id=target_clinic)
+    return updated
 
 
 @app.get("/api/auth/google/callback")
@@ -332,11 +371,41 @@ async def auth_google_callback(request: Request, code: Optional[str] = None, sta
     return resp
 
 
+@app.post("/api/clinics/plan")
+def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
+    eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
+    if eff_role != "doctor":
+        raise HTTPException(status_code=403, detail="Only Clinic Admin / Doctor can change subscription plan")
+    target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
+    if not target_clinic or target_clinic == "__unassigned__":
+        raise HTTPException(status_code=400, detail="Valid clinic_id required")
+    updated = db.update_clinic_plan(target_clinic, body.plan, subscription_status="active")
+    if not updated:
+        raise HTTPException(status_code=404, detail="Clinic not found")
+    _log_trace("BILLING", f"Plan updated to {updated['plan'].upper()}", f"Clinic: {updated['name']} · Active", "PASS", clinic_id=target_clinic)
+    return updated
+
+
 @app.post("/api/auth/logout")
 def auth_logout() -> JSONResponse:
     resp = JSONResponse({"status": "logged_out"})
     resp.delete_cookie("cv_session", path="/")
     return resp
+
+
+@app.post("/api/clinics/plan")
+def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
+    eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
+    if eff_role != "doctor":
+        raise HTTPException(status_code=403, detail="Only Clinic Admin / Doctor can change subscription plan")
+    target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
+    if not target_clinic or target_clinic == "__unassigned__":
+        raise HTTPException(status_code=400, detail="Valid clinic_id required")
+    updated = db.update_clinic_plan(target_clinic, body.plan, subscription_status="active")
+    if not updated:
+        raise HTTPException(status_code=404, detail="Clinic not found")
+    _log_trace("BILLING", f"Plan updated to {updated['plan'].upper()}", f"Clinic: {updated['name']} · Active", "PASS", clinic_id=target_clinic)
+    return updated
 
 
 @app.get("/api/clinics/members")
@@ -399,6 +468,7 @@ def create_clinic(body: CreateClinicBody, request: Request) -> JSONResponse:
     slug = re.sub(r"[^a-z0-9]+", "-", body.name.lower()).strip("-")[:28] or f"clinic-{uuid.uuid4().hex[:6]}"
     if db.get_clinic(slug):
         slug = f"{slug}-{uuid.uuid4().hex[:4]}"
+    plan = "starter" if body.plan == "starter" else "pro"
     clinic = {
         "id": slug,
         "name": body.name.strip(),
@@ -407,9 +477,11 @@ def create_clinic(body: CreateClinicBody, request: Request) -> JSONResponse:
         "attending_doctor": body.attending_doctor.strip() or "Attending Physician",
         "billing_officer": body.billing_officer.strip() or "TPA Desk",
         "reception_desk": "OPD Reception",
+        "plan": plan,
+        "subscription_status": "trialing",
     }
     db.upsert_clinic(clinic)
-    _log_trace("TENANT", f"New Clinic Workspace Created: {clinic['name']}", f"City: {clinic['city']} · Lead: {clinic['attending_doctor']}", "PASS", clinic_id=slug)
+    _log_trace("TENANT", f"New {plan.title()} Workspace Created: {clinic['name']}", f"City: {clinic['city']} · Lead: {clinic['attending_doctor']} · 14-day Trial", "PASS", clinic_id=slug)
 
     resp = JSONResponse(clinic)
     if session and session.get("auth_mode") == "google":
@@ -430,6 +502,21 @@ def create_clinic(body: CreateClinicBody, request: Request) -> JSONResponse:
             },
         )
     return resp
+
+
+@app.post("/api/clinics/plan")
+def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
+    eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
+    if eff_role != "doctor":
+        raise HTTPException(status_code=403, detail="Only Clinic Admin / Doctor can change subscription plan")
+    target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
+    if not target_clinic or target_clinic == "__unassigned__":
+        raise HTTPException(status_code=400, detail="Valid clinic_id required")
+    updated = db.update_clinic_plan(target_clinic, body.plan, subscription_status="active")
+    if not updated:
+        raise HTTPException(status_code=404, detail="Clinic not found")
+    _log_trace("BILLING", f"Plan updated to {updated['plan'].upper()}", f"Clinic: {updated['name']} · Active", "PASS", clinic_id=target_clinic)
+    return updated
 
 
 @app.post("/api/config/livekit")
@@ -723,6 +810,85 @@ def signoff_encounter(encounter_id: str, body: SignOffBody, request: Request) ->
     record_physician_signoff_span(encounter_id, body.doctor_name)
     _log_trace("EASE_COMPLIANCE", f"Physician Sign-Off Completed ({encounter_id})", f"Locked by {body.doctor_name} · Human-in-loop span sent to Zespan", "PASS", encounter_id, clinic_id=enc.get("clinic_id"))
     return enc
+
+
+@app.post("/api/encounters/{encounter_id}/medications")
+def update_encounter_medications(encounter_id: str, body: UpdateMedicationsBody, request: Request) -> dict[str, Any]:
+    _, role, _ = _effective_context(request)
+    if role != "doctor":
+        _log_trace("RBAC_BLOCK", f"Blocked Rx Edit ({encounter_id})", f"Role '{role}' cannot modify prescriptions; attending physician required", "WARN", encounter_id)
+        raise HTTPException(status_code=403, detail="Only an Attending Physician can edit or prescribe medications")
+
+    enc = db.get_encounter(encounter_id)
+    if not enc:
+        raise HTTPException(status_code=404, detail="Encounter not found")
+    _check_clinic_scope(request, enc)
+
+    meds, warnings = check_doctor_medications_advisory(
+        medications=[m.model_dump() for m in body.medications],
+        allergies=enc.get("intake", {}).get("allergies", "None reported"),
+        age_sex=enc.get("age_sex", ""),
+        assessment=enc.get("soap", {}).get("assessment", ""),
+        intake_text=enc.get("intake", {}).get("transcript", ""),
+        doctor_text=enc.get("doctor_dictation", ""),
+    )
+    enc["suggested_medications"] = meds
+    enc["guardrails"]["doctor_signed_off"] = False
+    self_pay = is_self_pay(enc.get("insurer", ""))
+    readiness = int(enc.get("tpa_audit", {}).get("claim_readiness_pct", 0))
+    enc["status"] = "claim_ready" if (self_pay or readiness >= 85) else "tpa_flagged"
+    enc["updated_at"] = _now_iso()
+    db.save_encounter(enc)
+
+    _log_trace(
+        "DOCTOR_RX",
+        f"Doctor Updated Prescribed Medicines ({encounter_id})",
+        f"Saved {len(meds)} medicine(s)" + (f" · {len(warnings)} safety alert(s)" if warnings else ""),
+        "WARN" if warnings else "PASS",
+        encounter_id,
+        clinic_id=enc.get("clinic_id"),
+    )
+    return {**enc, "advisory_warnings": warnings}
+
+
+@app.post("/api/encounters/{encounter_id}/medications/ai-edit")
+def ai_edit_encounter_medications(encounter_id: str, body: AiEditMedicationsBody, request: Request) -> dict[str, Any]:
+    _, role, _ = _effective_context(request)
+    if role != "doctor":
+        raise HTTPException(status_code=403, detail="Only an Attending Physician can edit prescriptions")
+
+    enc = db.get_encounter(encounter_id)
+    if not enc:
+        raise HTTPException(status_code=404, detail="Encounter not found")
+    _check_clinic_scope(request, enc)
+
+    instruction = body.instruction.strip()
+    if not instruction:
+        raise HTTPException(status_code=400, detail="Instruction cannot be empty")
+
+    try:
+        res = ai_edit_medications(
+            instruction=instruction,
+            current_medications=[m.model_dump() for m in body.current_medications] or enc.get("suggested_medications", []),
+            intake_transcript=enc.get("intake", {}).get("transcript", ""),
+            doctor_dictation=enc.get("doctor_dictation", ""),
+            assessment=enc.get("soap", {}).get("assessment", ""),
+            age_sex=enc.get("age_sex", ""),
+            allergies=enc.get("intake", {}).get("allergies", "None reported"),
+            encounter_id=encounter_id,
+        )
+        _log_trace(
+            "DOCTOR_RX_AI",
+            f"AI-Assisted Rx Revision ({encounter_id})",
+            f"Instruction: {instruction[:90]} · Drafted {len(res['medications'])} medicine(s)",
+            "WARN" if res.get("warnings") else "PASS",
+            encounter_id,
+            model=res.get("model"),
+            clinic_id=enc.get("clinic_id"),
+        )
+        return res
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"AI Rx edit error: {exc}")
 
 
 @app.post("/api/encounters/{encounter_id}/send-billing")
@@ -1037,7 +1203,22 @@ async def get_recordings(room_name: str) -> dict[str, Any]:
         )
     if resp.status_code >= 400:
         raise HTTPException(status_code=resp.status_code, detail=resp.text)
-    return resp.json()
+    return resp
+
+
+@app.post("/api/clinics/plan")
+def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
+    eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
+    if eff_role != "doctor":
+        raise HTTPException(status_code=403, detail="Only Clinic Admin / Doctor can change subscription plan")
+    target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
+    if not target_clinic or target_clinic == "__unassigned__":
+        raise HTTPException(status_code=400, detail="Valid clinic_id required")
+    updated = db.update_clinic_plan(target_clinic, body.plan, subscription_status="active")
+    if not updated:
+        raise HTTPException(status_code=404, detail="Clinic not found")
+    _log_trace("BILLING", f"Plan updated to {updated['plan'].upper()}", f"Clinic: {updated['name']} · Active", "PASS", clinic_id=target_clinic)
+    return updated.json()
 
 
 @app.get("/api/traces")

@@ -571,8 +571,8 @@ function Safety() {
 
 function Pricing() {
   const plans = [
-    { name: 'Clinic Starter', price: '₹999', unit: 'per doctor / month', desc: 'For solo practices and small OPDs', features: ['Patient voice intake, 4 languages', 'Ambient scribe & SOAP notes', 'ICD-10-CM coding', 'DPDP consent log'] },
-    { name: 'Hospital TPA Pro', price: '₹9,999', unit: 'per hospital / month', desc: 'For nursing homes & multi-specialty hospitals', features: ['Everything in Clinic Starter', 'Cashless pre-auth readiness audits', 'Star Health, HDFC ERGO, New India rules', 'Pre-auth packet & FHIR R4 export'], featured: true },
+    { slug: 'starter', name: 'Clinic Starter', price: '₹999', unit: 'per doctor / month', desc: 'For solo practices and small OPDs', features: ['Patient voice intake, 4 languages', 'Ambient scribe & SOAP notes', 'ICD-10-CM coding', 'DPDP consent log'] },
+    { slug: 'pro', name: 'Hospital TPA Pro', price: '₹9,999', unit: 'per hospital / month', desc: 'For nursing homes & multi-specialty hospitals', features: ['Everything in Clinic Starter', 'Cashless pre-auth readiness audits', 'Star Health, HDFC ERGO, New India rules', 'Pre-auth packet & FHIR R4 export'], featured: true },
   ]
   return (
     <section id="pricing" className="px-5 py-28 lg:px-8">
@@ -603,7 +603,7 @@ function Pricing() {
                   </li>
                 ))}
               </ul>
-              <LinkButton href="#/app" variant={p.featured ? 'white' : 'primary'} className="mt-9 w-full">
+              <LinkButton href={`/#/login?plan=${p.slug}`} variant={p.featured ? 'white' : 'primary'} className="mt-9 w-full">
                 Start with {p.name}
               </LinkButton>
             </div>

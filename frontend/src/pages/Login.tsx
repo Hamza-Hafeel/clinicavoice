@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Button, Icon, Logo, Pill } from '../components/ui'
-import { createClinic, fetchAuthMe, logoutAuth, type AuthSession } from '../lib/api'
+import { Button, Icon, Logo, Pill, cx } from '../components/ui'
+import { createClinic, fetchAuthMe, logoutAuth, type AuthSession, type ClinicPlan } from '../lib/api'
 
 function GoogleIcon() {
   return (
@@ -13,15 +13,33 @@ function GoogleIcon() {
   )
 }
 
+function readInitialPlan(): ClinicPlan {
+  const hash = window.location.hash
+  const q = hash.includes('?') ? new URLSearchParams(hash.split('?')[1]) : null
+  const qp = q?.get('plan')
+  if (qp === 'starter' || qp === 'pro') {
+    try {
+      sessionStorage.setItem('cv_selected_plan', qp)
+    } catch {}
+    return qp
+  }
+  try {
+    const saved = sessionStorage.getItem('cv_selected_plan')
+    if (saved === 'starter' || saved === 'pro') return saved
+  } catch {}
+  return 'pro'
+}
+
 export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboarding' }) {
   const [auth, setAuth] = useState<AuthSession | null>(null)
   const [loading, setLoading] = useState(true)
 
+  const [plan, setPlan] = useState<ClinicPlan>(readInitialPlan)
   const [clinicName, setClinicName] = useState('')
   const [city, setCity] = useState('Mangaluru')
   const [doctor, setDoctor] = useState('')
   const [billing, setBilling] = useState('TPA Billing Desk')
-  const [lang, setLang] = useState('Kannada')
+  const [lang, setLang] = useState('kn-IN')
   const [saving, setSaving] = useState(false)
   const [errMsg, setErrMsg] = useState<string | null>(() => {
     const hash = window.location.hash
@@ -51,9 +69,13 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
         name: clinicName.trim(),
         city,
         attending_doctor: doctor.trim() || auth?.user?.name || 'Attending Physician',
-        billing_officer: billing.trim() || 'TPA Desk',
+        billing_officer: plan === 'starter' ? 'Self-Pay Desk' : billing.trim() || 'TPA Desk',
         default_language: lang,
+        plan,
       })
+      try {
+        sessionStorage.removeItem('cv_selected_plan')
+      } catch {}
       window.location.hash = '#/app'
     } catch (e) {
       setErrMsg(e instanceof Error ? e.message : 'Unable to create workspace')
@@ -83,30 +105,30 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
         </a>
       </div>
 
-      <div className="mx-auto my-8 w-full max-w-md overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-sm">
+      <div className={cx('mx-auto my-8 w-full overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-sm', showOnboarding ? 'max-w-xl' : 'max-w-md')}>
         <div className="border-b border-teal-100 bg-[#074448] px-7 py-6 text-white">
-          <Pill tone="white">{showOnboarding ? 'Step 2 · New Clinic Setup' : 'Multi-Tenant Clinic Access'}</Pill>
+          <Pill tone="white">{showOnboarding ? 'Setup · Choose Facility & Plan' : 'Clinic & Hospital Sign-In'}</Pill>
           <h1 className="mt-3 font-display text-3xl leading-tight">
-            {showOnboarding ? 'Create your clinic workspace' : 'Sign in to ClinicaVoice'}
+            {showOnboarding ? 'Choose Clinic or Hospital' : 'Sign in to ClinicaVoice'}
           </h1>
           <p className="mt-1.5 text-xs text-teal-100/90">
             {showOnboarding
-              ? 'Each hospital gets its own isolated PostgreSQL patient queue, RBAC roles, and audit log.'
-              : 'Doctors, billing officers, and receptionists sign in with Google to open their private clinic dashboard.'}
+              ? 'Select your facility tier to launch your private workspace (14-day free trial included).'
+              : 'Doctors, billing officers, and receptionists sign in with Google to open their private workspace.'}
           </p>
         </div>
 
         <div className="p-7">
           {errMsg && (
             <div className="mb-4 rounded-xl bg-alert-soft px-4 py-3 text-xs font-medium text-[#9f2f21]">
-              Sign-in notice: {errMsg === 'access_denied' ? 'Access cancelled or account not added as an OAuth test user yet.' : errMsg}
+              Sign-in notice: {errMsg === 'access_denied' ? 'Access cancelled.' : errMsg}
             </div>
           )}
 
           {loading ? (
             <div className="py-8 text-center text-sm text-muted">Checking session…</div>
           ) : showOnboarding && auth?.user ? (
-            <div className="space-y-3.5">
+            <div className="space-y-4">
               <div className="flex items-center justify-between rounded-xl border border-teal-100 bg-teal-50/70 px-3.5 py-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {auth.user.picture ? (
@@ -126,44 +148,104 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
                 </button>
               </div>
 
-              <label className="block text-xs font-semibold text-teal-950">
-                Hospital / Clinic Name
-                <input
-                  value={clinicName}
-                  onChange={(e) => setClinicName(e.target.value)}
-                  placeholder="e.g. Father Muller OPD"
-                  className={field}
-                />
-              </label>
+              {/* Clinic vs Hospital Plan Picker */}
+              <div>
+                <div className="mb-2 text-xs font-semibold text-teal-950">1. Choose Workspace Type</div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setPlan('starter')}
+                    className={cx(
+                      'rounded-xl border p-4 text-left transition',
+                      plan === 'starter'
+                        ? 'border-teal-700 bg-teal-50/70 ring-2 ring-teal-600/30'
+                        : 'border-teal-100 bg-white hover:border-teal-300',
+                    )}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-teal-950">Clinic Starter</span>
+                      <span className="text-xs font-bold text-teal-800">₹999/doc</span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">Solo clinics &amp; self-pay OPDs</p>
+                    <ul className="mt-2.5 space-y-1 text-[11px] text-teal-900">
+                      <li>• Voice intake (4 languages)</li>
+                      <li>• Ambient SOAP notes &amp; Rx</li>
+                      <li>• Self-Pay cash OPD billing</li>
+                    </ul>
+                  </button>
 
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-xs font-semibold text-teal-950">
-                  City
-                  <input value={city} onChange={(e) => setCity(e.target.value)} className={field} />
-                </label>
-                <label className="block text-xs font-semibold text-teal-950">
-                  Primary Language
-                  <select value={lang} onChange={(e) => setLang(e.target.value)} className={field}>
-                    <option value="kn-IN">Kannada</option>
-                    <option value="hi-IN">Hindi</option>
-                    <option value="ml-IN">Malayalam</option>
-                    <option value="en-IN">English</option>
-                  </select>
-                </label>
+                  <button
+                    type="button"
+                    onClick={() => setPlan('pro')}
+                    className={cx(
+                      'rounded-xl border p-4 text-left transition',
+                      plan === 'pro'
+                        ? 'border-teal-700 bg-teal-50/70 ring-2 ring-teal-600/30'
+                        : 'border-teal-100 bg-white hover:border-teal-300',
+                    )}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-teal-950">Hospital TPA Pro</span>
+                      <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">₹9,999/mo</span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">Multi-specialty &amp; cashless TPAs</p>
+                    <ul className="mt-2.5 space-y-1 text-[11px] text-teal-900">
+                      <li>• Everything in Clinic Starter</li>
+                      <li>• Cashless TPA pre-auth audits</li>
+                      <li>• Multi-staff invites &amp; FHIR R4</li>
+                    </ul>
+                  </button>
+                </div>
               </div>
 
-              <label className="block text-xs font-semibold text-teal-950">
-                Attending Doctor / Admin Name
-                <input value={doctor} onChange={(e) => setDoctor(e.target.value)} className={field} />
-              </label>
+              <div className="space-y-3 border-t border-teal-100 pt-3">
+                <div className="text-xs font-semibold text-teal-950">2. Facility Details</div>
+                <label className="block text-xs font-semibold text-teal-950">
+                  {plan === 'starter' ? 'Clinic Name' : 'Hospital / Nursing Home Name'}
+                  <input
+                    value={clinicName}
+                    onChange={(e) => setClinicName(e.target.value)}
+                    placeholder={plan === 'starter' ? 'e.g. Kamath Eye Clinic' : 'e.g. Father Muller Hospital'}
+                    className={field}
+                  />
+                </label>
 
-              <label className="block text-xs font-semibold text-teal-950">
-                Billing / TPA Officer
-                <input value={billing} onChange={(e) => setBilling(e.target.value)} className={field} />
-              </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block text-xs font-semibold text-teal-950">
+                    City
+                    <input value={city} onChange={(e) => setCity(e.target.value)} className={field} />
+                  </label>
+                  <label className="block text-xs font-semibold text-teal-950">
+                    Primary Language
+                    <select value={lang} onChange={(e) => setLang(e.target.value)} className={field}>
+                      <option value="kn-IN">Kannada</option>
+                      <option value="hi-IN">Hindi</option>
+                      <option value="ml-IN">Malayalam</option>
+                      <option value="en-IN">English</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className={cx('grid gap-3', plan === 'pro' ? 'sm:grid-cols-2' : 'grid-cols-1')}>
+                  <label className="block text-xs font-semibold text-teal-950">
+                    Attending Doctor
+                    <input value={doctor} onChange={(e) => setDoctor(e.target.value)} className={field} />
+                  </label>
+                  {plan === 'pro' && (
+                    <label className="block text-xs font-semibold text-teal-950">
+                      Billing / TPA Officer
+                      <input value={billing} onChange={(e) => setBilling(e.target.value)} className={field} />
+                    </label>
+                  )}
+                </div>
+              </div>
 
               <Button className="mt-2 w-full" disabled={!clinicName.trim() || saving} onClick={submitOnboarding}>
-                {saving ? 'Provisioning clinic workspace…' : 'Create Private Clinic Dashboard'}
+                {saving
+                  ? 'Provisioning workspace…'
+                  : plan === 'starter'
+                  ? 'Launch Clinic Starter (14-Day Trial)'
+                  : 'Launch Hospital TPA Pro (14-Day Trial)'}
               </Button>
             </div>
           ) : (
@@ -177,7 +259,7 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
               </a>
 
               <p className="text-center text-xs leading-relaxed text-muted">
-                Invited hospital staff go straight to their clinic. Unrecognized accounts can onboard a new private clinic workspace.
+                First-time clinics &amp; hospitals choose <strong>Clinic Starter</strong> or <strong>Hospital TPA Pro</strong> right after sign-in.
               </p>
 
               <div className="relative py-2">

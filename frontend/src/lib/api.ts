@@ -1,5 +1,7 @@
 export type StaffRole = 'doctor' | 'billing' | 'reception'
 
+export type ClinicPlan = 'starter' | 'pro'
+
 export type Clinic = {
   id: string
   name: string
@@ -8,6 +10,18 @@ export type Clinic = {
   attending_doctor: string
   billing_officer: string
   reception_desk: string
+  plan?: ClinicPlan
+  subscription_status?: string
+}
+
+export type SuggestedMedication = {
+  medicine: string
+  dosage_frequency: string
+  indication: string
+  clinical_caution: string
+  guideline_ref?: string
+  verified_formulary?: boolean
+  prescribed_by_doctor?: boolean
 }
 
 export type Encounter = {
@@ -43,12 +57,7 @@ export type Encounter = {
     plan: string
   }
   icd_codes: Array<{ code: string; description: string }>
-  suggested_medications?: Array<{
-    medicine: string
-    dosage_frequency: string
-    indication: string
-    clinical_caution: string
-  }>
+  suggested_medications?: SuggestedMedication[]
   tpa_audit: {
     claim_readiness_pct: number
     denial_risk_pct: number
@@ -168,11 +177,20 @@ export function createClinic(body: {
   attending_doctor: string
   billing_officer: string
   default_language?: string
+  plan?: ClinicPlan
 }) {
   return reqJson<Clinic>('/api/clinics', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+  })
+}
+
+export function updateClinicPlan(plan: ClinicPlan, clinicId: string, role: StaffRole = 'doctor') {
+  return reqJson<Clinic>('/api/clinics/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
+    body: JSON.stringify({ plan, clinic_id: clinicId }),
   })
 }
 
@@ -253,6 +271,36 @@ export function sendEncounterForBilling(encounterId: string, clinicId = 'coastal
     method: 'POST',
     headers: { 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
   })
+}
+
+export function updateEncounterMedications(
+  encounterId: string,
+  medications: SuggestedMedication[],
+  clinicId = 'coastalcare',
+  role: StaffRole = 'doctor',
+) {
+  return reqJson<Encounter & { advisory_warnings?: string[] }>(`/api/encounters/${encodeURIComponent(encounterId)}/medications`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
+    body: JSON.stringify({ medications }),
+  })
+}
+
+export function aiEditEncounterMedications(
+  encounterId: string,
+  instruction: string,
+  current_medications: SuggestedMedication[],
+  clinicId = 'coastalcare',
+  role: StaffRole = 'doctor',
+) {
+  return reqJson<{ medications: SuggestedMedication[]; warnings: string[]; model?: string }>(
+    `/api/encounters/${encodeURIComponent(encounterId)}/medications/ai-edit`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
+      body: JSON.stringify({ instruction, current_medications }),
+    },
+  )
 }
 
 export function resetEncounter(encounterId: string, clinicId = 'coastalcare', role: StaffRole = 'doctor') {

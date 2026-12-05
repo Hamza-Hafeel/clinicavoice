@@ -20,9 +20,11 @@ import {
   sendEncounterForBilling,
   signOffEncounter,
   startVoiceSession,
+  updateClinicPlan,
   updateEncounterMedications,
   type AuthSession,
   type Clinic,
+  type ClinicPlan,
   type Encounter,
   type HealthState,
   type StaffRole,
@@ -120,6 +122,7 @@ export default function Workspace() {
   const [newPatientOpen, setNewPatientOpen] = useState(false)
   const [newClinicOpen, setNewClinicOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
+  const [planModalOpen, setPlanModalOpen] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
 
   const recRef = useRef<SpeechRec | null>(null)
@@ -617,7 +620,16 @@ export default function Workspace() {
             )}
           </div>
           <div className="mt-1.5 text-sm font-semibold text-white">{activeClinic.name}</div>
-          <div className="text-[11px] text-teal-200">{activeClinic.city}</div>
+          <div className="mt-1 flex items-center justify-between text-[11px] text-teal-200">
+            <span>{activeClinic.city}</span>
+            <button
+              type="button"
+              onClick={() => setPlanModalOpen(true)}
+              className="rounded bg-white/15 px-1.5 py-0.5 font-semibold text-white hover:bg-white/25"
+            >
+              {activeClinic.plan === 'starter' ? 'Starter · Upgrade' : 'Hospital Pro'}
+            </button>
+          </div>
         </div>
       ) : (
         <div className="mt-5 rounded-xl bg-white/10 p-3 ring-1 ring-white/15">
@@ -1663,6 +1675,19 @@ export default function Workspace() {
           }}
         />
       )}
+
+      {planModalOpen && (
+        <PlanModal
+          clinic={activeClinic}
+          staffRole={staffRole}
+          onClose={() => setPlanModalOpen(false)}
+          onUpdated={async (updated) => {
+            setPlanModalOpen(false)
+            await refreshAll()
+            setNotice(`Workspace plan updated to ${updated.plan === 'pro' ? 'Hospital TPA Pro' : 'Clinic Starter'}`)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -1778,6 +1803,7 @@ function NewClinicModal({
 }) {
   const [name, setName] = useState('')
   const [city, setCity] = useState('Bengaluru')
+  const [plan, setPlan] = useState<ClinicPlan>('pro')
   const [doctor, setDoctor] = useState('Dr. Kavya Hegde')
   const [billing, setBilling] = useState('Rohan Kulkarni (TPA Desk)')
   const [lang, setLang] = useState('Kannada')
@@ -1791,8 +1817,9 @@ function NewClinicModal({
         name: name.trim(),
         city,
         attending_doctor: doctor,
-        billing_officer: billing,
+        billing_officer: plan === 'starter' ? 'Self-Pay Desk' : billing,
         default_language: lang,
+        plan,
       })
       onCreated(created)
     } finally {
@@ -1806,11 +1833,33 @@ function NewClinicModal({
       <div role="dialog" aria-modal="true" className="w-full max-w-md overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="border-b border-teal-100 bg-teal-800 px-6 py-4 text-white">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">Multi-tenant Onboarding</div>
-          <h2 className="mt-0.5 text-lg font-semibold">New clinic workspace</h2>
+          <h2 className="mt-0.5 text-lg font-semibold">New clinic or hospital</h2>
         </div>
         <div className="space-y-3 p-6">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setPlan('starter')}
+              className={cx(
+                'rounded-xl border px-3 py-2 text-left text-xs transition',
+                plan === 'starter' ? 'border-teal-700 bg-teal-50 font-semibold text-teal-950' : 'border-teal-100 text-muted',
+              )}
+            >
+              Clinic Starter (₹999)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlan('pro')}
+              className={cx(
+                'rounded-xl border px-3 py-2 text-left text-xs transition',
+                plan === 'pro' ? 'border-teal-700 bg-teal-50 font-semibold text-teal-950' : 'border-teal-100 text-muted',
+              )}
+            >
+              Hospital Pro (₹9,999)
+            </button>
+          </div>
           <label className="block text-xs font-semibold text-teal-950">
-            Hospital / Clinic name
+            {plan === 'starter' ? 'Clinic name' : 'Hospital name'}
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Father Muller OPD" className={field} />
           </label>
           <div className="grid grid-cols-2 gap-3">
@@ -1843,6 +1892,82 @@ function NewClinicModal({
             </Button>
             <Button size="sm" disabled={!name.trim() || saving} onClick={submit}>
               {saving ? 'Creating…' : 'Create clinic workspace'}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function PlanModal({
+  clinic,
+  staffRole,
+  onClose,
+  onUpdated,
+}: {
+  clinic: Clinic
+  staffRole: StaffRole
+  onClose: () => void
+  onUpdated: (clinic: Clinic) => void
+}) {
+  const [selected, setSelected] = useState<ClinicPlan>(clinic.plan === 'starter' ? 'starter' : 'pro')
+  const [saving, setSaving] = useState(false)
+
+  const savePlan = async () => {
+    setSaving(true)
+    try {
+      const updated = await updateClinicPlan(selected, clinic.id, staffRole)
+      onUpdated(updated)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="no-print fixed inset-0 z-50 grid place-items-center bg-teal-950/50 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div role="dialog" aria-modal="true" className="w-full max-w-md overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="border-b border-teal-100 bg-teal-800 px-6 py-4 text-white">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">{clinic.name}</div>
+          <h2 className="mt-0.5 text-lg font-semibold">Clinic Subscription Plan</h2>
+        </div>
+        <div className="space-y-3 p-6">
+          <button
+            type="button"
+            onClick={() => setSelected('starter')}
+            className={cx(
+              'w-full rounded-xl border p-4 text-left transition',
+              selected === 'starter' ? 'border-teal-700 bg-teal-50 ring-2 ring-teal-600/25' : 'border-teal-100',
+            )}
+          >
+            <div className="flex items-center justify-between text-sm font-bold text-teal-950">
+              <span>Clinic Starter</span>
+              <span>₹999 / doc / mo</span>
+            </div>
+            <p className="mt-1 text-xs text-muted">Voice intake, SOAP notes, Rx editing, Self-Pay cash OPD billing</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelected('pro')}
+            className={cx(
+              'w-full rounded-xl border p-4 text-left transition',
+              selected === 'pro' ? 'border-teal-700 bg-teal-50 ring-2 ring-teal-600/25' : 'border-teal-100',
+            )}
+          >
+            <div className="flex items-center justify-between text-sm font-bold text-teal-950">
+              <span>Hospital TPA Pro</span>
+              <span>₹9,999 / hospital / mo</span>
+            </div>
+            <p className="mt-1 text-xs text-muted">Includes Cashless TPA pre-auth audits, multi-staff invites, &amp; FHIR R4</p>
+          </button>
+
+          <div className="mt-4 flex justify-end gap-2 border-t border-teal-100 pt-4">
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button size="sm" disabled={staffRole !== 'doctor' || saving} onClick={savePlan}>
+              {saving ? 'Updating…' : `Activate ${selected === 'pro' ? 'Hospital Pro' : 'Clinic Starter'}`}
             </Button>
           </div>
         </div>

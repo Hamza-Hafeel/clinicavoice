@@ -68,10 +68,14 @@ def init_db() -> None:
                 attending_doctor TEXT NOT NULL,
                 billing_officer TEXT NOT NULL,
                 reception_desk TEXT NOT NULL,
+                plan TEXT NOT NULL DEFAULT 'pro',
+                subscription_status TEXT NOT NULL DEFAULT 'active',
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
             """
         )
+        c.execute("ALTER TABLE clinics ADD COLUMN IF NOT EXISTS plan TEXT NOT NULL DEFAULT 'pro'")
+        c.execute("ALTER TABLE clinics ADD COLUMN IF NOT EXISTS subscription_status TEXT NOT NULL DEFAULT 'active'")
         c.execute(
             """
             CREATE TABLE IF NOT EXISTS encounters (
@@ -164,7 +168,7 @@ def init_db() -> None:
 def list_clinics() -> list[dict[str, Any]]:
     with _conn() as c:
         rows = c.execute(
-            "SELECT id, name, city, default_language, attending_doctor, billing_officer, reception_desk FROM clinics ORDER BY created_at ASC, id ASC"
+            "SELECT id, name, city, default_language, attending_doctor, billing_officer, reception_desk, plan, subscription_status FROM clinics ORDER BY created_at ASC, id ASC"
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -172,25 +176,31 @@ def list_clinics() -> list[dict[str, Any]]:
 def get_clinic(clinic_id: str) -> dict[str, Any] | None:
     with _conn() as c:
         row = c.execute(
-            "SELECT id, name, city, default_language, attending_doctor, billing_officer, reception_desk FROM clinics WHERE id = %s",
+            "SELECT id, name, city, default_language, attending_doctor, billing_officer, reception_desk, plan, subscription_status FROM clinics WHERE id = %s",
             (clinic_id,),
         ).fetchone()
         return dict(row) if row else None
 
 
 def upsert_clinic(clinic: dict[str, Any]) -> dict[str, Any]:
+    plan = "starter" if clinic.get("plan") == "starter" else "pro"
+    sub_status = clinic.get("subscription_status") or "trialing"
+    clinic["plan"] = plan
+    clinic["subscription_status"] = sub_status
     with _conn() as c:
         c.execute(
             """
-            INSERT INTO clinics (id, name, city, default_language, attending_doctor, billing_officer, reception_desk)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO clinics (id, name, city, default_language, attending_doctor, billing_officer, reception_desk, plan, subscription_status)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (id) DO UPDATE SET
                 name = EXCLUDED.name,
                 city = EXCLUDED.city,
                 default_language = EXCLUDED.default_language,
                 attending_doctor = EXCLUDED.attending_doctor,
                 billing_officer = EXCLUDED.billing_officer,
-                reception_desk = EXCLUDED.reception_desk
+                reception_desk = EXCLUDED.reception_desk,
+                plan = EXCLUDED.plan,
+                subscription_status = EXCLUDED.subscription_status
             """,
             (
                 clinic["id"],
@@ -200,10 +210,23 @@ def upsert_clinic(clinic: dict[str, Any]) -> dict[str, Any]:
                 clinic["attending_doctor"],
                 clinic.get("billing_officer", "TPA Desk"),
                 clinic.get("reception_desk", "OPD Reception"),
+                plan,
+                sub_status,
             ),
         )
         c.commit()
     return clinic
+
+
+def update_clinic_plan(clinic_id: str, plan: str, subscription_status: str = "active") -> dict[str, Any] | None:
+    clean_plan = "starter" if plan == "starter" else "pro"
+    with _conn() as c:
+        c.execute(
+            "UPDATE clinics SET plan = %s, subscription_status = %s WHERE id = %s",
+            (clean_plan, subscription_status, clinic_id),
+        )
+        c.commit()
+    return get_clinic(clinic_id)
 
 
 def list_encounters(clinic_id: str | None = None) -> list[dict[str, Any]]:
