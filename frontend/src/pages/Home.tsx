@@ -87,10 +87,10 @@ function SlideSpeak({ active }: { active: boolean }) {
             </span>
           </h1>
           <div className="mt-5 animate-rise" style={{ animationDelay: '.42s' }}>
-            <span className="inline-block rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-teal-900">20-sec dictation · ABDM SOAP · Cashless Pre-Auth</span>
+            <span className="inline-block rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-teal-900">Phone Voice or Paper-Slip OCR · Desktop TPA Desk</span>
           </div>
           <p className="mt-5 max-w-lg animate-rise text-lg leading-relaxed text-teal-50/90" style={{ animationDelay: '.5s' }}>
-            Duty doctors or TPA coordinators dictate for 20 seconds. ClinicaVoice builds the ABDM-ready pre-auth packet and stops cashless claims from being deducted.
+            Doctors dictate 20 seconds from mobile — or TPA clerks upload handwritten slips &amp; lab PDFs at the billing PC. ClinicaVoice catches missing proof and locks cashless claims fast.
           </p>
           <div className="mt-8 flex animate-rise flex-wrap gap-3" style={{ animationDelay: '.6s' }}>
             <LinkButton href="#/app" variant="white" size="lg">
@@ -270,11 +270,6 @@ function Hero() {
         ))}
       </div>
       <style>{'@keyframes progressbar{from{width:0}to{width:100%}}'}</style>
-      <div className="mt-8 text-center">
-        <a href="/plans" className="inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-4">
-          Compare every feature in Nursing Home Starter vs Hospital TPA Pro <Icon name="arrow" className="size-4" />
-        </a>
-      </div>
     </section>
   )
 }
@@ -350,11 +345,6 @@ function Problem() {
           ))}
         </div>
       </div>
-      <div className="mt-8 text-center">
-        <a href="/plans" className="inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-4">
-          Compare every feature in Nursing Home Starter vs Hospital TPA Pro <Icon name="arrow" className="size-4" />
-        </a>
-      </div>
     </section>
   )
 }
@@ -363,32 +353,32 @@ function HowItWorks() {
   const steps = [
     {
       n: '01',
-      where: 'Admission / Ward · Doctor or TPA Desk',
-      title: '20-second voice dictation',
-      body: 'Duty doctor or TPA coordinator speaks case summary, vitals, and insurer name in English, Hindi, Kannada, or Malayalam.',
-      points: ['English, Hindi, Kannada & Malayalam', 'Ward & casualty background noise filtered', 'Phone & Aadhaar numbers redacted'],
+      where: 'Ward Mobile or TPA Desk',
+      title: '20-sec voice or paper-slip upload',
+      body: 'Doctors speak 20 seconds on mobile (no laptop needed) — or the TPA coordinator uploads the handwritten admission slip & NS1/CBC PDF at their PC.',
+      points: ['English, Hindi, Kannada & Malayalam', 'Handwritten slip photo & lab PDF OCR', 'Phone & Aadhaar numbers redacted'],
       scene: <KioskScene />,
     },
     {
       n: '02',
       where: 'AI Structuring · AWS Bedrock',
       title: 'ABDM / FHIR R4 & ICD-10-CM',
-      body: 'Transcript converts into a structured clinical note; unstated vitals or labs are flagged MISSING, never guessed.',
-      points: ['Live Hey Koala voice or browser mic', 'ICD-10-CM & NHCX-aligned JSON', 'Prescriptions locked until doctor sign-off'],
+      body: 'Speech and uploaded lab reports convert into a structured SOAP note; unstated vitals or labs are flagged MISSING, never guessed.',
+      points: ['Live Hey Koala voice or browser mic', 'ICD-10-CM & NHCX-aligned JSON', 'Zero clinical guessing or hallucination'],
       scene: <ScribeScene />,
     },
     {
       n: '03',
-      where: 'Billing · TPA Desk',
-      title: 'Claim checked before submission',
-      body: 'Audited against Star Health, HDFC ERGO, and New India checklists with rupee value at risk; add missing proof by voice/macro and export.',
-      points: ['Readiness score & room-rent cap alert', 'Printable A4 Pre-Auth & DPDP PDF packet', 'ABDM / NHCX FHIR R4 bundle export'],
+      where: 'Billing · TPA Desk + RMO Phone',
+      title: 'Audited & signed off in 1 tap',
+      body: 'Checked against Star Health, HDFC ERGO & New India rules with value at risk. Ping missing vitals straight to the RMO’s phone, lock sign-off & export.',
+      points: ['1-tap WhatsApp/mobile RMO clarification link', 'Printable A4 Pre-Auth & DPDP PDF packet', 'ABDM / NHCX FHIR R4 bundle export'],
       scene: <ClaimScene />,
     },
   ]
   return (
     <section id="how" className="px-5 pb-28 lg:px-8">
-      <Heading center kicker="How it works" sub="From the hospital admission desk to insurer pre-auth approval, built for RMOs and TPA coordinators.">
+      <Heading center kicker="How it works" sub="Mobile-first for busy doctors, desktop-ready for hospital TPA desks.">
         Three steps<span className="font-sans">,</span> <span className="text-gradient">one cashless workflow</span>
       </Heading>
       <div className="mx-auto mt-16 max-w-7xl space-y-8">
@@ -423,11 +413,6 @@ function HowItWorks() {
             </article>
           )
         })}
-      </div>
-      <div className="mt-8 text-center">
-        <a href="/plans" className="inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-4">
-          Compare every feature in Nursing Home Starter vs Hospital TPA Pro <Icon name="arrow" className="size-4" />
-        </a>
       </div>
     </section>
   )
@@ -532,11 +517,6 @@ function ClaimCheck() {
           </div>
         </div>
       </div>
-      <div className="mt-8 text-center">
-        <a href="/plans" className="inline-flex items-center gap-2 text-sm font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-4">
-          Compare every feature in Nursing Home Starter vs Hospital TPA Pro <Icon name="arrow" className="size-4" />
-        </a>
-      </div>
     </section>
   )
 }
@@ -600,7 +580,8 @@ function Safety() {
 
 function Faq() {
   const faqs = [
-    { q: 'Does ClinicaVoice prescribe or diagnose on its own?', a: 'No. It is strictly assistive. It structures the admission SOAP note and maps ICD-10-CM codes, while prescriptions and the pre-auth packet lock only after the attending physician approves and signs off.' },
+    { q: 'Do ward doctors need laptops on rounds?', a: 'No. The TPA coordinator works from the desktop dashboard and can upload handwritten admission slips or lab PDFs directly. When a vital or lab note is missing, ClinicaVoice sends a 1-tap mobile link so the doctor dictates for 5 seconds and signs off right from their phone.' },
+    { q: 'Does ClinicaVoice prescribe drugs on its own?', a: 'No. ClinicaVoice is strictly a cashless TPA pre-auth & clinical documentation copilot — it structures SOAP notes and ICD-10-CM codes without autonomous prescribing, and every packet locks only after physician sign-off.' },
     { q: 'Which languages can doctors & TPA staff dictate in?', a: 'English, Hindi, Kannada, and Malayalam. Duty doctors and TPA coordinators can dictate naturally across Indian languages with zero 6-page form typing.' },
     { q: 'Which insurers and TPAs does the claim check cover?', a: 'Cases are audited against pre-auth checklists for Star Health, HDFC ERGO, New India Assurance, and ICICI Lombard — verifying baseline vitals, NS1/CBC lab attachments, room-rent caps, and physiotherapy history.' },
     { q: 'Does ClinicaVoice work in busy hospital wards and billing desks?', a: 'Yes. Voice capture runs with active background-noise suppression tuned for busy hospital wards, casualty desks, and TPA counters.' },

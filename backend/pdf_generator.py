@@ -235,29 +235,28 @@ def build_encounter_pdf(enc: dict[str, Any], clinic: dict[str, Any] | None = Non
     )
     story.append(soap_tbl)
 
-    # 5. Prescribed Medications (Rx)
-    meds = enc.get("suggested_medications") or []
-    story.append(Paragraph("3. Prescription (Rx)", s_section))
-    if meds:
-        rx_rows = [
+    # 5. Attached Clinical Proofs & Lab Extracts
+    attachments = enc.get("attachments") or []
+    story.append(Paragraph("3. Attached Clinical Proofs & Lab Extracts", s_section))
+    if attachments:
+        att_rows = [
             [
-                Paragraph("MEDICINE", s_label),
-                Paragraph("DOSAGE &amp; DURATION", s_label),
-                Paragraph("INDICATION", s_label),
-                Paragraph("CAUTION / NOTES", s_label),
+                Paragraph("DOCUMENT TYPE", s_label),
+                Paragraph("FILE NAME", s_label),
+                Paragraph("VERIFIED VITALS / LABS EXTRACTED", s_label),
             ]
         ]
-        for m in meds:
-            rx_rows.append(
+        for att in attachments:
+            detail_parts = [p for p in [att.get("extracted_vitals"), att.get("extracted_labs"), att.get("extracted_summary")] if p]
+            att_rows.append(
                 [
-                    Paragraph(_esc(m.get("medicine")), s_val_bold),
-                    Paragraph(_esc(m.get("dosage_frequency")), s_val),
-                    Paragraph(_esc(m.get("indication")), s_val),
-                    Paragraph(_esc(m.get("clinical_caution"), "-"), s_small),
+                    Paragraph(_esc(att.get("document_type"), "Clinical Proof"), s_val_bold),
+                    Paragraph(_esc(att.get("filename"), "attachment"), s_val),
+                    Paragraph(_esc(" · ".join(detail_parts), "-"), s_small),
                 ]
             )
-        rx_tbl = Table(rx_rows, colWidths=[48 * mm, 44 * mm, 42 * mm, 48 * mm])
-        rx_tbl.setStyle(
+        att_tbl = Table(att_rows, colWidths=[44 * mm, 44 * mm, 94 * mm])
+        att_tbl.setStyle(
             TableStyle(
                 [
                     ("BACKGROUND", (0, 0), (-1, 0), TEAL_BG),
@@ -271,9 +270,9 @@ def build_encounter_pdf(enc: dict[str, Any], clinic: dict[str, Any] | None = Non
                 ]
             )
         )
-        story.append(rx_tbl)
+        story.append(att_tbl)
     else:
-        story.append(Paragraph("No medications prescribed for this encounter.", s_small))
+        story.append(Paragraph("Clinical findings & justification documented directly via RMO dictation / SOAP note.", s_small))
 
     # 6. TPA Pre-Auth Audit or Self-Pay Billing Summary
     tpa = enc.get("tpa_audit") or {}

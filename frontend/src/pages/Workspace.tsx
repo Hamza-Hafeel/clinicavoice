@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { HeyKoalaCall, type CallStatus, type TranscriptSegment } from '@heykoalaai/client'
 import { Button, Icon, Logo, Pill, ReadinessRing, WaveBars, cx } from '../components/ui'
 import { inr, intakeScript } from '../data/demo'
 import { readInitialStep } from '../lib/hooks'
 import {
-  aiEditEncounterMedications,
   analyzeEncounter,
   createClinic,
+  createDoctorPing,
   createEncounter,
   fetchAuthMe,
   fetchClinics,
@@ -22,14 +22,14 @@ import {
   signOffEncounter,
   startVoiceSession,
   updateClinicPlan,
-  updateEncounterMedications,
+  uploadEncounterProof,
   type AuthSession,
   type Clinic,
   type ClinicPlan,
+  type DoctorPingLink,
   type Encounter,
   type HealthState,
   type StaffRole,
-  type SuggestedMedication,
   type TraceEvent,
 } from '../lib/api'
 
@@ -114,13 +114,10 @@ export default function Workspace() {
   const [signing, setSigning] = useState(false)
   const [sendingBilling, setSendingBilling] = useState(false)
   const [billSentByEnc, setBillSentByEnc] = useState<Record<string, boolean>>({})
-  const [editingMeds, setEditingMeds] = useState(false)
   const [auditOpen, setAuditOpen] = useState(false)
-  const [draftMeds, setDraftMeds] = useState<SuggestedMedication[]>([])
-  const [rxAiPrompt, setRxAiPrompt] = useState('')
-  const [rxAiLoading, setRxAiLoading] = useState(false)
-  const [rxSaving, setRxSaving] = useState(false)
-  const [rxWarnings, setRxWarnings] = useState<string[]>([])
+  const [uploadingProof, setUploadingProof] = useState(false)
+  const [pingLoading, setPingLoading] = useState(false)
+  const [doctorPing, setDoctorPing] = useState<DoctorPingLink | null>(null)
   const [newPatientOpen, setNewPatientOpen] = useState(false)
   const [newClinicOpen, setNewClinicOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -132,6 +129,7 @@ export default function Workspace() {
   const liveSegmentsRef = useRef<TranscriptSegment[]>([])
   const liveModeRef = useRef<'patient_intake' | 'doctor_scribe' | null>(null)
   const transcriptBoxRef = useRef<HTMLDivElement | null>(null)
+  const proofInputRef = useRef<HTMLInputElement | null>(null)
 
   const isGoogleAuthed = Boolean(auth?.authenticated && auth.user?.clinic_id)
 
@@ -191,9 +189,7 @@ export default function Workspace() {
     if (!activeEnc) return
     setDictation(activeEnc.doctor_dictation || '')
     setSoapState(activeEnc.soap?.subjective ? 'done' : 'idle')
-    setEditingMeds(false)
-    setRxWarnings([])
-    setRxAiPrompt('')
+    setDoctorPing(null)
     if (activeEnc.intake?.transcript && lines === 0) {
       setLines(intakeScript.length)
     }
@@ -242,6 +238,7 @@ export default function Workspace() {
   const selectPatient = (id: string) => {
     setSelectedId(id)
     setAddenda([])
+    setDoctorPing(null)
     setNavOpen(false)
   }
 
@@ -485,64 +482,67 @@ export default function Workspace() {
     }
   }
 
-  const openMedEditor = () => {
-    if (!activeEnc) return
-    const existing = activeEnc.suggested_medications || []
-    setDraftMeds(
-      existing.length > 0
-        ? existing.map((m) => ({ ...m }))
-        : [{ medicine: '', dosage_frequency: '', indication: '', clinical_caution: '' }],
-    )
-    setRxWarnings([])
-    setEditingMeds(true)
+  const handleProofFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !activeEnc) return
+    setUploadingProof(true)
+    const reader = new FileReader()
+    reader.onload = async () => {
+      try {
+        const resultStr = String(reader.result || '')
+        const res = await uploadEncounterProof(
+          activeEnc.id,
+          {
+            filename: file.name,
+            mime_type: file.type || 'application/octet-stream',
+            content_base64: resultStr,
+            proof_label: 'Admission Slip / Lab Report',
+            dpdp_consent_granted: true,
+          },
+          activeClinicId,
+          staffRole,
+        )
+        setEncounters((prev) => prev.map((enc) => (enc.id === res.encounter.id ? res.encounter : enc)))
+        setDictation(res.encounter.doctor_dictation || '')
+        setSoapState(res.encounter.soap?.subjective ? 'done' : soapState)
+        await refreshAll()
+        setNotice(
+          `Extracted ${res.extracted.document_type} (${file.name}) · Readiness ${res.encounter.tpa_audit?.claim_readiness_pct ?? 0}%`,
+        )
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : 'Failed to extract document')
+      } finally {
+        setUploadingProof(false)
+      }
+    }
+    reader.onerror = () => {
+      setUploadingProof(false)
+      setNotice('Unable to read selected file')
+    }
+    reader.readAsDataURL(file)
   }
 
-  const handleAiEditMeds = async () => {
-    if (!activeEnc || !rxAiPrompt.trim()) return
-    setRxAiLoading(true)
+  const handlePingDoctor = async () => {
+    if (!activeEnc) return
+    setPingLoading(true)
     try {
-      const res = await aiEditEncounterMedications(
+      const link = await createDoctorPing(
         activeEnc.id,
-        rxAiPrompt.trim(),
-        draftMeds.filter((m) => m.medicine.trim()),
+        {
+          doctor_name: activeClinic.attending_doctor,
+          note_for_doctor: activeEnc.tpa_audit?.suggested_follow_up_question || '',
+        },
         activeClinicId,
         staffRole,
       )
-      setDraftMeds(
-        res.medications.length
-          ? res.medications
-          : [{ medicine: '', dosage_frequency: '', indication: '', clinical_caution: '' }],
-      )
-      setRxWarnings(res.warnings || [])
-      setRxAiPrompt('')
+      setDoctorPing(link)
       await refreshAll()
-      setNotice('AI updated the prescription draft — review and click Save prescription')
+      setNotice(`1-tap mobile fix link ready for ${link.doctor_name}`)
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'AI medication update failed')
+      setNotice(err instanceof Error ? err.message : 'Failed to generate doctor ping link')
     } finally {
-      setRxAiLoading(false)
-    }
-  }
-
-  const handleSaveMeds = async () => {
-    if (!activeEnc) return
-    const cleaned = draftMeds.filter((m) => m.medicine.trim())
-    setRxSaving(true)
-    try {
-      const updated = await updateEncounterMedications(activeEnc.id, cleaned, activeClinicId, staffRole)
-      setEncounters((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
-      setRxWarnings(updated.advisory_warnings || [])
-      setEditingMeds(false)
-      await refreshAll()
-      setNotice(
-        updated.advisory_warnings?.length
-          ? `Saved ${cleaned.length} medicine(s) with ${updated.advisory_warnings.length} safety alert(s)`
-          : `Saved ${cleaned.length} prescribed medicine(s) for ${updated.patient_name}`,
-      )
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Failed to save medicines')
-    } finally {
-      setRxSaving(false)
+      setPingLoading(false)
     }
   }
 
@@ -650,7 +650,7 @@ export default function Workspace() {
 
   const stepTabs = [
     { label: '1. Admission Voice' },
-    { label: '2. SOAP & Rx' },
+    { label: '2. SOAP & ICD-10' },
     { label: selfPay ? '3. Billing & Sign-off' : '3. TPA & Sign-off' },
   ]
 
@@ -954,6 +954,7 @@ export default function Workspace() {
       </header>
 
       <main className="mx-auto max-w-[1400px] px-5 py-6 lg:px-8">
+        <input ref={proofInputRef} type="file" accept=".pdf,image/*,.txt,.csv" onChange={handleProofFileChange} className="hidden" />
         {!activeEnc ? (
           <Card className="mx-auto mt-10 max-w-xl p-8 text-center">
             <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-teal-50 text-teal-700">
@@ -1027,6 +1028,17 @@ export default function Workspace() {
                     {listening ? 'Pause' : 'Sample dictation'}
                   </button>
                 </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-teal-200 bg-[#f9fcfc] px-4 py-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-teal-950">Paper Slip or Lab PDF Instead of Dictating?</div>
+                  <div className="text-[11px] text-muted">Upload handwritten admission slip photo (JPG/PNG) or lab report (PDF) — AI extracts vitals &amp; labs automatically.</div>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => proofInputRef.current?.click()} disabled={uploadingProof}>
+                  <Icon name="upload" className="size-4" />
+                  {uploadingProof ? 'Extracting…' : 'Upload Slip / Lab PDF'}
+                </Button>
               </div>
 
               <div ref={transcriptBoxRef} className="mt-4 max-h-80 space-y-2.5 overflow-y-auto" aria-live="polite">
@@ -1109,7 +1121,7 @@ export default function Workspace() {
               </Card>
 
               <Button size="lg" className="w-full" onClick={() => goto(1)}>
-                Next: SOAP &amp; Rx <Icon name="arrow" className="size-4" />
+                Next: SOAP &amp; ICD-10 <Icon name="arrow" className="size-4" />
               </Button>
             </div>
           </div>
@@ -1197,7 +1209,7 @@ export default function Workspace() {
 
             <Card className="flex flex-col p-6">
               <CardHeader
-                title="SOAP Note &amp; Rx"
+                title="ABDM SOAP Note &amp; ICD-10"
                 right={
                   <Pill tone={isSigned ? 'ok' : 'amber'}>
                     <Icon name="lock" className="size-3.5" /> {isSigned ? 'Signed & Locked' : 'Draft'}
@@ -1273,182 +1285,24 @@ export default function Workspace() {
                     ))}
                   </div>
 
-                  <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="grid size-7 place-items-center rounded-lg bg-emerald-600 text-[11px] font-bold text-white">
-                          Rx
-                        </span>
-                        <div>
-                          <div className="text-xs font-semibold text-teal-950">
-                            {activeEnc.suggested_medications?.some((m) => m.prescribed_by_doctor)
-                              ? 'Prescribed Medicines (Doctor Reviewed / Edited)'
-                              : 'AI Suggested Medicines (NLEM / WHO Formulary Verified)'}
-                          </div>
-                          <div className="text-[11px] text-muted">
-                            Edit, add your own medicines, or ask AI to revise · Allergy &amp; safety checked
-                          </div>
+                  {(activeEnc.attachments?.length ?? 0) > 0 && (
+                    <div className="mt-4 space-y-1.5 rounded-xl border border-teal-100 bg-[#f8fbfb] p-3.5 text-xs">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+                        Uploaded Clinical Proofs ({activeEnc.attachments!.length})
+                      </div>
+                      {activeEnc.attachments!.map((att) => (
+                        <div key={att.id} className="rounded-lg bg-white px-3 py-2 ring-1 ring-teal-100">
+                          <span className="font-semibold text-teal-950">{att.document_type}</span>{' '}
+                          <span className="text-muted">({att.filename})</span>
+                          {(att.extracted_vitals || att.extracted_labs) && (
+                            <div className="mt-0.5 text-[11px] text-teal-800">
+                              {[att.extracted_vitals, att.extracted_labs].filter(Boolean).join(' · ')}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {!editingMeds && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={staffRole !== 'doctor'}
-                            onClick={openMedEditor}
-                          >
-                            Edit / Add Rx
-                          </Button>
-                        )}
-                        <Pill tone="ok">
-                          {activeEnc.suggested_medications?.some((m) => m.prescribed_by_doctor)
-                            ? 'Doctor Edited'
-                            : 'Verify & Approve'}
-                        </Pill>
-                      </div>
+                      ))}
                     </div>
-
-                    {rxWarnings.length > 0 && (
-                      <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
-                        <div className="font-semibold">Clinical / Allergy Safety Alerts:</div>
-                        <ul className="mt-1 list-disc pl-4 space-y-0.5">
-                          {rxWarnings.map((w, i) => (
-                            <li key={i}>{w}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {editingMeds ? (
-                      <div className="space-y-3">
-                        <div className="flex flex-col gap-2 rounded-lg border border-teal-200 bg-white p-3 sm:flex-row">
-                          <input
-                            value={rxAiPrompt}
-                            onChange={(e) => setRxAiPrompt(e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && handleAiEditMeds()}
-                            placeholder="Optional: ask AI to edit Rx (e.g. 'Add Azithromycin 500 mg OD x 3 days' or 'Remove antibiotic')"
-                            className="h-9 flex-1 rounded-lg border border-teal-200 bg-[#f9fcfc] px-3 text-xs text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
-                          />
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={!rxAiPrompt.trim() || rxAiLoading}
-                            onClick={handleAiEditMeds}
-                          >
-                            {rxAiLoading ? 'Updating…' : 'AI Edit Rx'}
-                          </Button>
-                        </div>
-
-                        {draftMeds.map((med, idx) => (
-                          <div key={idx} className="space-y-2 rounded-lg border border-emerald-200 bg-white p-3 text-xs">
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              <input
-                                value={med.medicine}
-                                onChange={(e) =>
-                                  setDraftMeds((prev) =>
-                                    prev.map((row, i) => (i === idx ? { ...row, medicine: e.target.value } : row)),
-                                  )
-                                }
-                                placeholder="Medicine & strength (e.g. Paracetamol 650 mg)"
-                                className="h-9 rounded-lg border border-teal-200 bg-[#f9fcfc] px-3 text-xs font-semibold text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
-                              />
-                              <input
-                                value={med.dosage_frequency}
-                                onChange={(e) =>
-                                  setDraftMeds((prev) =>
-                                    prev.map((row, i) => (i === idx ? { ...row, dosage_frequency: e.target.value } : row)),
-                                  )
-                                }
-                                placeholder="Dosage & duration (e.g. 1 tab PO BD x 5 days)"
-                                className="h-9 rounded-lg border border-teal-200 bg-[#f9fcfc] px-3 text-xs text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
-                              />
-                            </div>
-                            <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-                              <input
-                                value={med.indication}
-                                onChange={(e) =>
-                                  setDraftMeds((prev) =>
-                                    prev.map((row, i) => (i === idx ? { ...row, indication: e.target.value } : row)),
-                                  )
-                                }
-                                placeholder="Indication (e.g. Fever & myalgia)"
-                                className="h-9 rounded-lg border border-teal-200 bg-[#f9fcfc] px-3 text-xs text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
-                              />
-                              <input
-                                value={med.clinical_caution}
-                                onChange={(e) =>
-                                  setDraftMeds((prev) =>
-                                    prev.map((row, i) => (i === idx ? { ...row, clinical_caution: e.target.value } : row)),
-                                  )
-                                }
-                                placeholder="Safety / allergy note"
-                                className="h-9 rounded-lg border border-teal-200 bg-[#f9fcfc] px-3 text-xs text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setDraftMeds((prev) => prev.filter((_, i) => i !== idx))}
-                                className="h-9 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                              >
-                                Remove
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              setDraftMeds((prev) => [
-                                ...prev,
-                                { medicine: '', dosage_frequency: '', indication: '', clinical_caution: '' },
-                              ])
-                            }
-                          >
-                            + Add medicine
-                          </Button>
-                          <div className="flex items-center gap-2">
-                            <Button size="sm" variant="ghost" onClick={() => setEditingMeds(false)}>
-                              Cancel
-                            </Button>
-                            <Button size="sm" disabled={rxSaving} onClick={handleSaveMeds}>
-                              {rxSaving ? 'Saving…' : 'Save prescription'}
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    ) : (activeEnc.suggested_medications?.length ?? 0) > 0 ? (
-                      <div className="space-y-2">
-                        {activeEnc.suggested_medications!.map((med, idx) => (
-                          <div key={idx} className="rounded-lg border border-emerald-100 bg-white p-3 text-xs">
-                            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                              <span className="font-semibold text-teal-950">{med.medicine}</span>
-                              <span className="font-medium text-teal-800">{med.dosage_frequency}</span>
-                            </div>
-                            <div className="mt-1 text-muted">
-                              <strong className="text-teal-900">Indication:</strong> {med.indication}
-                            </div>
-                            {med.clinical_caution && (
-                              <div className="mt-1 text-amber-800">
-                                <strong>Safety / Caution:</strong> {med.clinical_caution}
-                              </div>
-                            )}
-                            {med.guideline_ref && (
-                              <div className="mt-1 text-[11px] font-medium text-emerald-700">
-                                {med.prescribed_by_doctor ? 'Prescribed by Doctor' : 'Guideline'}: {med.guideline_ref}
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="rounded-lg border border-dashed border-emerald-200 bg-white p-3 text-xs text-muted">
-                        No medications added yet. Click <strong>Edit / Add Rx</strong> to prescribe medicines.
-                      </div>
-                    )}
-                  </div>
+                  )}
 
                   <div className={cx('mt-5 rounded-xl p-4', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
                     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1637,6 +1491,18 @@ export default function Workspace() {
                     )}
 
                     <div className={cx('flex flex-wrap gap-3', !selfPay && 'mt-5 border-t border-teal-100 pt-4')}>
+                      {!selfPay && (
+                        <Button variant="outline" onClick={() => proofInputRef.current?.click()} disabled={uploadingProof || auditing}>
+                          <Icon name="upload" className="size-4" />
+                          {uploadingProof ? 'Extracting PDF/Photo…' : 'Upload Lab PDF / Slip Photo'}
+                        </Button>
+                      )}
+                      {!selfPay && (
+                        <Button variant="outline" onClick={handlePingDoctor} disabled={pingLoading}>
+                          <Icon name="phone" className="size-4" />
+                          {pingLoading ? 'Creating Mobile Link…' : 'Ping Doctor on Mobile'}
+                        </Button>
+                      )}
                       {!selfPay && missingItems.length > 0 && (
                         <Button onClick={applyMacro} disabled={auditing}>
                           <Icon name="spark" className="size-4" /> Auto-fill missing vitals &amp; lab report
@@ -1651,6 +1517,50 @@ export default function Workspace() {
                         {signing ? 'Signing…' : selfPay ? 'Approve & generate OPD receipt' : 'Sign & clear claim'}
                       </Button>
                     </div>
+
+                    {doctorPing && (
+                      <div className="mt-4 rounded-xl border border-teal-200 bg-[#f6fbfb] p-4 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-semibold text-teal-950">
+                            1-Tap Mobile Link Ready for {doctorPing.doctor_name}
+                          </div>
+                          <Pill tone="teal">Zero laptop needed</Pill>
+                        </div>
+                        <p className="mt-1 text-muted">
+                          Share this link via WhatsApp so the RMO can speak missing vitals &amp; tap Approve on their phone.
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <a
+                            href={`/#/doctor-signoff?token=${encodeURIComponent(doctorPing.token)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-teal-700 px-3.5 text-xs font-semibold text-white hover:bg-teal-800"
+                          >
+                            <Icon name="phone" className="size-3.5" /> Open Mobile Doctor View
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(doctorPing.mobile_url)
+                              setNotice('Mobile doctor link copied')
+                            }}
+                            className="inline-flex h-8 items-center rounded-full border border-teal-200 bg-white px-3 text-xs font-semibold text-teal-900 hover:bg-teal-50"
+                          >
+                            Copy Link
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(doctorPing.whatsapp_text)
+                              setNotice('WhatsApp doctor ping message copied')
+                            }}
+                            className="inline-flex h-8 items-center rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"
+                          >
+                            Copy WhatsApp Ping
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </Card>
                 ) : (
                   <Card className="border-emerald-200 bg-emerald-50/40 p-6">

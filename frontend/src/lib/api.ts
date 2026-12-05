@@ -24,6 +24,16 @@ export type SuggestedMedication = {
   prescribed_by_doctor?: boolean
 }
 
+export type AttachmentItem = {
+  id: string
+  filename: string
+  document_type: string
+  extracted_vitals?: string
+  extracted_labs?: string
+  extracted_summary?: string
+  uploaded_at: string
+}
+
 export type Encounter = {
   id: string
   clinic_id?: string
@@ -81,6 +91,7 @@ export type Encounter = {
     confidence_score: number
     checks: Array<{ rule: string; status: string; detail: string }>
   }
+  attachments?: AttachmentItem[]
   last_room_name?: string | null
   updated_at: string
 }
@@ -345,4 +356,83 @@ export function startVoiceSession(body: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+export type ProofExtractionResult = {
+  document_type: string
+  extracted_vitals: string
+  extracted_labs: string
+  extracted_clinical_summary: string
+  verified_addendum_line: string
+  pii_redactions?: number
+  model?: string
+}
+
+export function uploadEncounterProof(
+  encounterId: string,
+  body: {
+    filename: string
+    mime_type: string
+    content_base64: string
+    proof_label?: string
+    dpdp_consent_granted?: boolean
+  },
+  clinicId = 'coastalcare',
+  role: StaffRole = 'doctor',
+) {
+  return reqJson<{ encounter: Encounter; extracted: ProofExtractionResult; attachment: AttachmentItem }>(
+    `/api/encounters/${encodeURIComponent(encounterId)}/upload-proof`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
+      body: JSON.stringify(body),
+    },
+  )
+}
+
+export type DoctorPingLink = {
+  token: string
+  mobile_url: string
+  whatsapp_text: string
+  doctor_name: string
+  missing_items: string[]
+  expires_in_seconds: number
+}
+
+export function createDoctorPing(
+  encounterId: string,
+  body: { doctor_name?: string; note_for_doctor?: string },
+  clinicId = 'coastalcare',
+  role: StaffRole = 'billing',
+) {
+  return reqJson<DoctorPingLink>(`/api/encounters/${encodeURIComponent(encounterId)}/doctor-ping`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
+    body: JSON.stringify(body),
+  })
+}
+
+export type DoctorPingContext = {
+  encounter: Encounter
+  clinic: { id: string; name: string; city: string; attending_doctor: string }
+  doctor_name: string
+  note_for_doctor: string
+}
+
+export function fetchDoctorPing(token: string) {
+  return reqJson<DoctorPingContext>(`/api/doctor-ping/${encodeURIComponent(token)}`)
+}
+
+export function completeDoctorPing(
+  token: string,
+  body: { dictation_text: string; approve_and_lock: boolean; doctor_name?: string },
+) {
+  return reqJson<{ encounter: Encounter; clinic: { id: string; name: string; city: string }; doctor_name: string }>(
+    `/api/doctor-ping/${encodeURIComponent(token)}/complete`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  )
 }

@@ -237,6 +237,12 @@ const iconPaths: Record<string, ReactNode> = {
       <path d="M3 10h18M7 15h4" />
     </>
   ),
+  upload: (
+    <>
+      <path d="M12 16V4m0 0-4 4m4-4 4 4" />
+      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+    </>
+  ),
 }
 
 export function Icon({ name, className, strokeWidth = 2 }: { name: string; className?: string; strokeWidth?: number }) {

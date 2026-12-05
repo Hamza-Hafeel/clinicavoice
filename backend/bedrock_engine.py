@@ -1,6 +1,8 @@
 """AWS Bedrock (via OpenRouter Claude) clinical structuring, TPA audit & Zespan observability engine."""
 
 from __future__ import annotations
+import base64
+import io
 import json
 import os
 import re
@@ -8,6 +10,10 @@ from contextlib import nullcontext
 from typing import Any
 from dotenv import load_dotenv
 from openai import OpenAI
+from PIL import Image
+from pypdf import PdfReader
+
+from clinical_formulary import check_doctor_medications_advisory, validate_and_filter_medications
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
@@ -59,20 +65,6 @@ AUDIT_TOOL = {
                         "required": ["code", "description"],
                     },
                 },
-                "suggested_medications": {
-                    "type": "array",
-                    "description": "Evidence-based, disease-specific assistive medication recommendations cross-checked against patient allergies and contraindications for physician review.",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "medicine": {"type": "string", "description": "Generic drug name, strength, and formulation (e.g. Paracetamol 650 mg Tablet)"},
-                            "dosage_frequency": {"type": "string", "description": "Route, dose, frequency, and duration (e.g. 1 tab PO q6h PRN fever x 3-5 days)"},
-                            "indication": {"type": "string", "description": "Specific condition or symptom targeted"},
-                            "clinical_caution": {"type": "string", "description": "Allergy check, renal/hepatic or disease-specific contraindication note"},
-                        },
-                        "required": ["medicine", "dosage_frequency", "indication", "clinical_caution"],
-                    },
-                },
                 "triage_level": {"type": "string", "enum": ["Routine", "Urgent", "Emergency"]},
                 "red_flags": {"type": "array", "items": {"type": "string"}},
                 "tpa_audit": {
@@ -106,7 +98,7 @@ AUDIT_TOOL = {
                     "required": ["confidence_score", "hallucination_risk", "safety_notes"],
                 },
             },
-            "required": ["soap", "icd_codes", "suggested_medications", "triage_level", "red_flags", "tpa_audit", "guardrail_summary"],
+            "required": ["soap", "icd_codes", "triage_level", "red_flags", "tpa_audit", "guardrail_summary"],
         },
     },
 }
@@ -187,33 +179,29 @@ def analyze_clinical_transcript(
     allergies: str = "None reported",
 ) -> dict[str, Any]:
     """
-    Runs AWS Bedrock (Claude Haiku 5.5 fast / Sonnet 5.5 smart) wrapped with Zespan observability:
-    1) Structure ABDM/FHIR-ready SOAP note, ICD-10 hints, & disease-specific assistive medication suggestions,
+    Runs AWS Bedrock (Claude Haiku 5.5 fast / Sonnet 5.5 smart) wrapped with Zespan observability
+    and deterministic NLEM/WHO clinical formulary verification:
+    1) Structure ABDM/FHIR-ready SOAP note, ICD-10 hints, & verified disease-specific medicines,
     2) Audit the note against Indian TPA cashless checklists (denial risk + missing proof),
-    3) Output guardrail flags & a crisp spoken follow-up prompt.
+    3) Enforce deterministic allergy, age, pregnancy, and disease contraindication filters.
     """
     masked_intake, red_1 = redact_pii_preview(intake_transcript or "")
     masked_doc, red_2 = redact_pii_preview(doctor_dictation or "")
-    model = os.getenv(
-        "BEDROCK_SMART_MODEL" if use_smart_model else "BEDROCK_FAST_MODEL",
-        "anthropic/claude-haiku-5.5",
-    )
+    fast_model = os.getenv("BEDROCK_FAST_MODEL", "anthropic/claude-haiku-5.5")
+    smart_model = os.getenv("BEDROCK_SMART_MODEL", "anthropic/claude-sonnet-5.5")
+    model = smart_model if use_smart_model else fast_model
 
     system_prompt = (
-        "You are ClinicaVoice's Clinical Structuring, Evidence-Based Clinical Decision Support & Indian TPA Pre-Auth Guardrail engine running on AWS Bedrock.\n"
-        "STRICT SAFETY, PHARMACOLOGY & COMPLIANCE RULES:\n"
-        "- Never finalize prescriptions autonomously; frame all diagnoses and medication suggestions as assistive clinical recommendations requiring attending physician sign-off.\n"
-        "- Never fabricate vitals, lab values, or consent if missing in the transcript.\n"
-        "- MEDICATION RECOMMENDATIONS (`suggested_medications` AND summarized in `soap.plan`):\n"
-        "  * Based on the patient's symptoms, age/sex, suspected condition/disease, and reported allergies, recommend 2-3 targeted, evidence-based first-line medicines following standard Indian clinical guidelines (ICMR/MoHFW).\n"
-        "  * Suggest proper disease-appropriate therapy—never random or shotgun drugs (e.g., avoid unnecessary broad-spectrum antibiotics for uncomplicated viral fever/dengue; target bacterial infections, acute gastritis, respiratory infections, pain, etc. appropriately).\n"
-        "  * ALWAYS cross-check reported allergies (e.g., if Sulfa allergy, avoid sulfonamides/cotrimoxazole; if penicillin allergy, avoid amoxicillin/beta-lactams) and disease contraindications (e.g., in suspected dengue/thrombocytopenia, strictly avoid NSAIDs like ibuprofen/diclofenac/aspirin and prefer paracetamol + hydration/ORS/IV RL + antiemetic if vomiting).\n"
-        "  * Provide exact generic name + strength, clear dosage/frequency/duration, clinical indication, and safety/contraindication caution.\n"
+        "You are ClinicaVoice's Clinical Structuring & Indian Hospital Cashless TPA Pre-Auth Guardrail engine running on AWS Bedrock.\n"
+        "STRICT SAFETY & COMPLIANCE RULES:\n"
+        "- NEVER prescribe or invent autonomous medications; document only the treatment/admission plan explicitly stated by the physician.\n"
+        "- Never fabricate vitals, lab values, or consent if missing in the transcript or uploaded proofs.\n"
+        "- Mark any unstated clinical proofs strictly in `tpa_audit.missing_items` rather than assuming values.\n"
         "- Audit strictly against the 4 core Indian TPA clinical proofs for the stated case:\n"
         "  * Acute admissions (dengue/infections): (1) duration/onset, (2) confirmed lab report (NS1/IgM/CBC), (3) platelet/CBC count, (4) baseline vitals (BP/HR/Temp).\n"
         "  * Elective surgeries (arthroscopy/ortho): (1) imaging proof (MRI/USG), (2) conservative physio/medical trial note, (3) exam + pre-op vitals, (4) procedure plan.\n"
         "  * Emergency surgery: (1) imaging proof, (2) lab proof, (3) baseline vitals + exam, (4) emergency surgical plan.\n"
-        "- Only list items in `missing_items` if they are truly absent across BOTH intake and doctor dictation/addendum.\n"
+        "- Only list items in `missing_items` if they are truly absent across intake, doctor dictation/addendum, AND uploaded proof documents.\n"
         "- Keep all strings concise (1-2 sentences each) and always call `emit_clinical_audit`."
     )
 
@@ -248,17 +236,34 @@ def analyze_clinical_transcript(
     client = _get_client()
     with trace_ctx:
         with agent_ctx:
-            completion = client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                tools=[AUDIT_TOOL],
-                tool_choice={"type": "function", "function": {"name": "emit_clinical_audit"}},
-                temperature=0.1,
-                max_tokens=2800,
-            )
+            try:
+                completion = client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    tools=[AUDIT_TOOL],
+                    tool_choice={"type": "function", "function": {"name": "emit_clinical_audit"}},
+                    temperature=0.0,
+                    max_tokens=2600,
+                )
+            except Exception as exc:
+                if model != fast_model and ("402" in str(exc) or "credits" in str(exc).lower()):
+                    model = fast_model
+                    completion = client.chat.completions.create(
+                        model=fast_model,
+                        messages=[
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        tools=[AUDIT_TOOL],
+                        tool_choice={"type": "function", "function": {"name": "emit_clinical_audit"}},
+                        temperature=0.0,
+                        max_tokens=2600,
+                    )
+                else:
+                    raise
 
     if zespan and _zespan_client is not None:
         try:
@@ -275,6 +280,12 @@ def analyze_clinical_transcript(
             parsed = _extract_json(raw_args)
     else:
         parsed = _extract_json(msg.content or "{}")
+
+    parsed["suggested_medications"] = []
+    guard = parsed.setdefault("guardrail_summary", {})
+    notes = list(guard.get("safety_notes") or [])
+    notes.append("Clinical note structured for cashless TPA pre-auth; no autonomous Rx generated.")
+    guard["safety_notes"] = notes
 
     tpa = parsed.setdefault("tpa_audit", {})
     if self_pay:
@@ -309,4 +320,268 @@ def analyze_clinical_transcript(
             "completion_tokens": getattr(completion.usage, "completion_tokens", 0),
         },
     }
+    return parsed
+
+
+RX_EDIT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "emit_updated_medications",
+        "description": "Return the updated list of clinically accurate medications incorporating the doctor's instruction.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "medications": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "medicine": {"type": "string"},
+                            "dosage_frequency": {"type": "string"},
+                            "indication": {"type": "string"},
+                            "clinical_caution": {"type": "string"},
+                        },
+                        "required": ["medicine", "dosage_frequency", "indication", "clinical_caution"],
+                    },
+                },
+            },
+            "required": ["medications"],
+        },
+    },
+}
+
+
+def ai_edit_medications(
+    instruction: str,
+    current_medications: list[dict[str, Any]],
+    intake_transcript: str,
+    doctor_dictation: str,
+    assessment: str,
+    age_sex: str = "",
+    allergies: str = "None reported",
+    encounter_id: str = "OPD-SESSION",
+) -> dict[str, Any]:
+    """Lets the doctor revise or customize the Rx list via natural-language AI instruction."""
+    masked_instr, _ = redact_pii_preview(instruction or "")
+    masked_intake, _ = redact_pii_preview(intake_transcript or "")
+    masked_doc, _ = redact_pii_preview(doctor_dictation or "")
+    model = os.getenv("BEDROCK_FAST_MODEL", "anthropic/claude-haiku-5.5")
+
+    system_prompt = (
+        "You are ClinicaVoice's Clinical Rx Assistant helping an attending physician edit a patient's medication list.\n"
+        "- Follow the doctor's explicit medication instruction accurately using real generic drug names, strengths, and safe dosing.\n"
+        "- Cross-check reported patient allergies and clinical contraindications; flag any risk clearly in `clinical_caution`.\n"
+        "- Always call `emit_updated_medications`."
+    )
+    user_prompt = (
+        f"Patient Age/Sex: {age_sex or 'Adult'}\n"
+        f"Reported Allergies: {allergies or 'None reported'}\n"
+        f"Assessment: {assessment or 'OPD consultation'}\n"
+        f"Intake: {masked_intake or 'N/A'}\n"
+        f"Doctor Notes: {masked_doc or 'N/A'}\n"
+        f"Current Medications JSON: {json.dumps(current_medications or [])}\n\n"
+        f"Doctor Instruction to Edit Medicines:\n{masked_instr}"
+    )
+
+    client = _get_client()
+    completion = client.chat.completions.create(
+        model=model,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        tools=[RX_EDIT_TOOL],
+        tool_choice={"type": "function", "function": {"name": "emit_updated_medications"}},
+        temperature=0.0,
+        max_tokens=1400,
+    )
+    msg = completion.choices[0].message
+    if msg.tool_calls:
+        raw_args = msg.tool_calls[0].function.arguments
+        try:
+            parsed = json.loads(raw_args)
+        except json.JSONDecodeError:
+            parsed = _extract_json(raw_args)
+    else:
+        parsed = _extract_json(msg.content or "{}")
+
+    meds, warnings = check_doctor_medications_advisory(
+        medications=parsed.get("medications") or [],
+        allergies=allergies,
+        age_sex=age_sex,
+        assessment=assessment,
+        intake_text=masked_intake,
+        doctor_text=masked_doc,
+    )
+    return {"medications": meds, "warnings": warnings, "model": completion.model or model}
+
+
+PROOF_EXTRACT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "emit_proof_extraction",
+        "description": "Extract verified clinical vitals, lab findings, diagnosis notes, and TPA pre-auth evidence from a hospital document or photo.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "document_type": {
+                    "type": "string",
+                    "description": "Document category such as 'NS1 / CBC Lab Report', 'Handwritten Admission Slip', 'MRI / Radiology Report', or 'Clinical Record'.",
+                },
+                "extracted_vitals": {
+                    "type": "string",
+                    "description": "Exact vitals explicitly printed or written in the document (e.g., BP, pulse, temp, SpO2), or empty string if absent.",
+                },
+                "extracted_labs": {
+                    "type": "string",
+                    "description": "Exact lab or imaging results explicitly visible (e.g., NS1 positive, platelets, WBC, MRI tear grade), or empty string if absent.",
+                },
+                "extracted_clinical_summary": {
+                    "type": "string",
+                    "description": "Concise 1-2 sentence clinical summary strictly observed in the document without guessing missing values.",
+                },
+                "verified_addendum_line": {
+                    "type": "string",
+                    "description": "Single clean line combining verified vitals, labs, and proof summary ready to append to the TPA encounter.",
+                },
+            },
+            "required": [
+                "document_type",
+                "extracted_vitals",
+                "extracted_labs",
+                "extracted_clinical_summary",
+                "verified_addendum_line",
+            ],
+        },
+    },
+}
+
+
+def _normalize_image_data_url(raw_bytes: bytes) -> str:
+    """Normalizes an uploaded image to compact RGB JPEG base64 data URI for Vision LLM."""
+    with Image.open(io.BytesIO(raw_bytes)) as img:
+        rgb = img.convert("RGB")
+        rgb.thumbnail((1600, 1600))
+        buf = io.BytesIO()
+        rgb.save(buf, format="JPEG", quality=86, optimize=True)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{b64}"
+
+
+def _prepare_document_payload(filename: str, mime_type: str, raw_bytes: bytes) -> tuple[str, list[str], int]:
+    """Extracts readable text and/or normalized image data URLs from PDF, image, or text files."""
+    lower_name = (filename or "").lower()
+    lower_mime = (mime_type or "").lower()
+    text_chunks: list[str] = []
+    image_urls: list[str] = []
+
+    if lower_mime == "application/pdf" or lower_name.endswith(".pdf"):
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        for page in reader.pages[:6]:
+            extracted = (page.extract_text() or "").strip()
+            if extracted:
+                text_chunks.append(extracted)
+        if len("\n".join(text_chunks)) < 80:
+            for page in reader.pages[:2]:
+                for img_file in getattr(page, "images", [])[:2]:
+                    try:
+                        image_urls.append(_normalize_image_data_url(img_file.data))
+                    except Exception:
+                        continue
+    elif lower_mime.startswith("image/") or lower_name.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")):
+        image_urls.append(_normalize_image_data_url(raw_bytes))
+    else:
+        try:
+            text_chunks.append(raw_bytes.decode("utf-8"))
+        except UnicodeDecodeError:
+            text_chunks.append(raw_bytes.decode("latin-1", errors="ignore"))
+
+    combined_text = "\n\n".join(text_chunks).strip()[:12000]
+    masked_text, pii_redactions = redact_pii_preview(combined_text)
+    return masked_text, image_urls, pii_redactions
+
+
+def extract_clinical_proof(
+    filename: str,
+    mime_type: str,
+    raw_bytes: bytes,
+    encounter_id: str,
+    insurer: str = "Star Health",
+    proof_label: str = "",
+) -> dict[str, Any]:
+    """Extracts verified vitals, lab values, or handwritten notes from uploaded PDFs or images."""
+    masked_text, image_urls, pii_redactions = _prepare_document_payload(filename, mime_type, raw_bytes)
+    if not masked_text and not image_urls:
+        raise ValueError("Uploaded file has no readable text or image content. Upload a PDF, JPG/PNG, or text report.")
+
+    model = os.getenv("BEDROCK_FAST_MODEL", "anthropic/claude-haiku-5.5")
+    system_prompt = (
+        "You are ClinicaVoice's Medical Document & Lab Report Extractor running on AWS Bedrock.\n"
+        "STRICT ZERO-HALLUCINATION RULES:\n"
+        "- Extract ONLY vitals, lab numbers, dates, imaging impressions, and handwritten physician notes clearly visible in the document.\n"
+        "- Never invent, extrapolate, or assume missing vitals, NS1/CBC numbers, or diagnoses.\n"
+        "- Ignore patient phone numbers or Aadhaar/IDs if present.\n"
+        "- Return structured output via `emit_proof_extraction`."
+    )
+    user_parts: list[dict[str, Any]] = [
+        {
+            "type": "text",
+            "text": (
+                f"Encounter ID: {encounter_id} | Insurer: {insurer or 'Star Health'}\n"
+                f"Filename: {filename}\n"
+                f"Coordinator Label: {proof_label or 'Clinical Proof / Lab Report'}\n"
+                f"Extracted Text:\n{masked_text or '[No embedded text — inspect attached image carefully]'}"
+            ),
+        }
+    ]
+    for url in image_urls[:3]:
+        user_parts.append({"type": "image_url", "image_url": {"url": url}})
+
+    trace_ctx = (
+        zespan.with_zespan_trace(
+            session_id=encounter_id,
+            tags={"insurer": insurer or "Star Health", "app": "ClinicaVoice", "mode": "proof_upload"},
+        )
+        if zespan and _zespan_client is not None
+        else nullcontext()
+    )
+    agent_ctx = (
+        zespan.with_agent(name="ClinicaVoice-Document-Extractor", role="clinical_proof_ocr")
+        if zespan and _zespan_client is not None
+        else nullcontext()
+    )
+
+    client = _get_client()
+    with trace_ctx:
+        with agent_ctx:
+            completion = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_parts},
+                ],
+                tools=[PROOF_EXTRACT_TOOL],
+                tool_choice={"type": "function", "function": {"name": "emit_proof_extraction"}},
+                temperature=0.0,
+                max_tokens=900,
+            )
+
+    if zespan and _zespan_client is not None:
+        try:
+            _zespan_client.flush()
+        except Exception:
+            pass
+
+    msg = completion.choices[0].message
+    if msg.tool_calls:
+        raw_args = msg.tool_calls[0].function.arguments
+        try:
+            parsed = json.loads(raw_args)
+        except json.JSONDecodeError:
+            parsed = _extract_json(raw_args)
+    else:
+        parsed = _extract_json(msg.content or "{}")
+
+    parsed["pii_redactions"] = pii_redactions
+    parsed["model"] = completion.model or model
     return parsed

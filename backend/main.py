@@ -21,7 +21,13 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 import db
-from bedrock_engine import ai_edit_medications, analyze_clinical_transcript, is_self_pay, record_physician_signoff_span
+from bedrock_engine import (
+    ai_edit_medications,
+    analyze_clinical_transcript,
+    extract_clinical_proof,
+    is_self_pay,
+    record_physician_signoff_span,
+)
 from clinical_formulary import check_doctor_medications_advisory
 from pdf_generator import build_encounter_pdf
 from tpa_rules import fresh_seed_map
@@ -254,6 +260,25 @@ class InviteMemberBody(BaseModel):
     role: str = "billing"
     staff_name: str = ""
     clinic_id: Optional[str] = None
+
+
+class UploadProofBody(BaseModel):
+    filename: str
+    mime_type: str = "application/pdf"
+    content_base64: str
+    proof_label: str = ""
+    dpdp_consent_granted: Optional[bool] = True
+
+
+class DoctorPingCreateBody(BaseModel):
+    doctor_name: str = ""
+    note_for_doctor: str = ""
+
+
+class DoctorPingCompleteBody(BaseModel):
+    dictation_text: str = ""
+    approve_and_lock: bool = True
+    doctor_name: str = ""
 
 
 @app.get("/api/auth/me")
@@ -792,6 +817,227 @@ def resolve_tpa_gap(encounter_id: str, body: ResolveGapBody, request: Request) -
         raise HTTPException(status_code=502, detail=f"AWS Bedrock resolution error: {exc}")
 
 
+def _apply_doctor_signoff(enc: dict[str, Any], doctor_name: str, source_label: str = "Workspace") -> dict[str, Any]:
+    """Locks physician approval on an encounter and emits a Zespan HITL approval span."""
+    enc["guardrails"]["doctor_signed_off"] = True
+    enc["guardrails"]["signed_by"] = doctor_name
+    enc["guardrails"]["signed_at"] = _now_iso()
+    enc["status"] = "signed_off"
+    enc["updated_at"] = _now_iso()
+    enc["guardrails"]["checks"] = [
+        c for c in enc["guardrails"]["checks"] if c["rule"] != "Doctor Sign-Off Lock"
+    ] + [{"rule": "Doctor Sign-Off Lock", "status": "PASS", "detail": f"Approved via {source_label} by {doctor_name}"}]
+    db.save_encounter(enc)
+
+    record_physician_signoff_span(enc["id"], doctor_name)
+    _log_trace(
+        "EASE_COMPLIANCE",
+        f"Physician Sign-Off Completed ({enc['id']})",
+        f"Locked via {source_label} by {doctor_name} · Human-in-loop span sent to Zespan",
+        "PASS",
+        enc["id"],
+        clinic_id=enc.get("clinic_id"),
+    )
+    return enc
+
+
+@app.post("/api/encounters/{encounter_id}/upload-proof")
+def upload_encounter_proof(encounter_id: str, body: UploadProofBody, request: Request) -> dict[str, Any]:
+    enc = db.get_encounter(encounter_id)
+    if not enc:
+        raise HTTPException(status_code=404, detail="Encounter not found")
+    _check_clinic_scope(request, enc)
+
+    raw_b64 = (body.content_base64 or "").strip()
+    if "," in raw_b64 and raw_b64.startswith("data:"):
+        raw_b64 = raw_b64.split(",", 1)[1]
+    try:
+        raw_bytes = base64.b64decode(raw_b64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 file content")
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty")
+    if len(raw_bytes) > 6 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="File too large (max 6 MB)")
+
+    if body.dpdp_consent_granted is True and not enc["dpdp_consent"]["granted"]:
+        enc["dpdp_consent"] = {
+            "granted": True,
+            "mode": "Explicit Portal / Admission Consent",
+            "timestamp": _now_iso(),
+            "purpose": enc["dpdp_consent"]["purpose"],
+        }
+
+    try:
+        extracted = extract_clinical_proof(
+            filename=body.filename,
+            mime_type=body.mime_type,
+            raw_bytes=raw_bytes,
+            encounter_id=encounter_id,
+            insurer=enc.get("insurer", "Star Health"),
+            proof_label=body.proof_label,
+        )
+    except Exception as exc:
+        _log_trace("ERROR", f"Proof Extraction Failed ({encounter_id})", str(exc), "ERROR", encounter_id, clinic_id=enc.get("clinic_id"))
+        raise HTTPException(status_code=502, detail=f"Document extraction failed: {exc}")
+
+    doc_type = extracted.get("document_type") or body.proof_label or "Uploaded Proof"
+    summary_line = (
+        extracted.get("verified_addendum_line")
+        or " · ".join(
+            part
+            for part in [
+                extracted.get("extracted_vitals", ""),
+                extracted.get("extracted_labs", ""),
+                extracted.get("extracted_clinical_summary", ""),
+            ]
+            if part
+        )
+    ).strip()
+
+    attachment_entry = {
+        "id": f"ATT-{uuid.uuid4().hex[:8].upper()}",
+        "filename": body.filename,
+        "document_type": doc_type,
+        "extracted_vitals": extracted.get("extracted_vitals", ""),
+        "extracted_labs": extracted.get("extracted_labs", ""),
+        "extracted_summary": extracted.get("extracted_clinical_summary", ""),
+        "uploaded_at": _now_iso(),
+    }
+    enc.setdefault("attachments", []).append(attachment_entry)
+
+    combined_doc = f"{enc.get('doctor_dictation', '').strip()}\nAttached {doc_type} ({body.filename}): {summary_line}".strip()
+    enc["doctor_dictation"] = combined_doc
+    if not enc["intake"].get("chief_complaint") or enc["intake"]["chief_complaint"].startswith("Awaiting"):
+        enc["intake"]["chief_complaint"] = (extracted.get("extracted_clinical_summary") or doc_type)[:120]
+    enc["guardrails"]["doctor_signed_off"] = False
+
+    _log_trace(
+        "PROOF_UPLOAD",
+        f"Extracted {doc_type} ({encounter_id})",
+        f"{body.filename}: {summary_line[:160]}",
+        "PASS",
+        encounter_id,
+        extracted.get("model"),
+        clinic_id=enc.get("clinic_id"),
+    )
+
+    try:
+        updated = _apply_bedrock_analysis(
+            enc,
+            enc["intake"].get("transcript", ""),
+            combined_doc,
+            extra_ctx=f"Hospital coordinator uploaded {doc_type} ({body.filename}). Extracted facts: {summary_line}",
+        )
+        return {"encounter": updated, "extracted": extracted, "attachment": attachment_entry}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"AWS Bedrock re-audit failed after proof upload: {exc}")
+
+
+@app.post("/api/encounters/{encounter_id}/doctor-ping")
+def create_doctor_ping(encounter_id: str, body: DoctorPingCreateBody, request: Request) -> dict[str, Any]:
+    enc = db.get_encounter(encounter_id)
+    if not enc:
+        raise HTTPException(status_code=404, detail="Encounter not found")
+    _check_clinic_scope(request, enc)
+
+    clinic = db.get_clinic(enc.get("clinic_id") or "") or db.list_clinics()[0]
+    doctor_name = (body.doctor_name or "").strip() or clinic.get("attending_doctor") or "Attending Physician"
+    token = _sign_token(
+        {
+            "kind": "doctor_ping",
+            "encounter_id": encounter_id,
+            "clinic_id": clinic["id"],
+            "doctor_name": doctor_name,
+            "note": (body.note_for_doctor or "").strip(),
+        },
+        ttl_seconds=7200,
+    )
+    origin = str(request.base_url).rstrip("/")
+    if "127.0.0.1" in origin or "localhost" in origin:
+        origin = os.getenv("PUBLIC_APP_ORIGIN", "https://clinicavoice.nexusmod.works")
+    mobile_url = f"{origin}/#/doctor-signoff?token={urllib.parse.quote(token, safe='')}"
+    missing = enc.get("tpa_audit", {}).get("missing_items") or []
+    missing_txt = ", ".join(missing[:3]) if missing else "Final physician sign-off needed"
+    whatsapp_text = (
+        f"ClinicaVoice Quick Sign-Off ({enc['id']} · {enc['patient_name']}, {enc['age_sex']} · {enc['insurer']}):\n"
+        f"Missing: {missing_txt}\n"
+        f"Tap on mobile to speak missing info & lock: {mobile_url}"
+    )
+    _log_trace(
+        "DOCTOR_PING",
+        f"Sent Mobile Quick-Fix Link ({encounter_id})",
+        f"Pinged {doctor_name} · Missing: {len(missing)} items",
+        "PASS",
+        encounter_id,
+        clinic_id=enc.get("clinic_id"),
+    )
+    return {
+        "token": token,
+        "mobile_url": mobile_url,
+        "whatsapp_text": whatsapp_text,
+        "doctor_name": doctor_name,
+        "missing_items": missing,
+        "expires_in_seconds": 7200,
+    }
+
+
+@app.get("/api/doctor-ping/{token}")
+def get_doctor_ping(token: str) -> dict[str, Any]:
+    payload = _verify_token(token)
+    if not payload or payload.get("kind") != "doctor_ping":
+        raise HTTPException(status_code=401, detail="Invalid or expired mobile doctor link")
+    enc = db.get_encounter(str(payload.get("encounter_id", "")))
+    if not enc:
+        raise HTTPException(status_code=404, detail="Encounter not found")
+    clinic = db.get_clinic(enc.get("clinic_id") or "") or db.list_clinics()[0]
+    return {
+        "encounter": enc,
+        "clinic": {"id": clinic["id"], "name": clinic["name"], "city": clinic["city"], "attending_doctor": clinic.get("attending_doctor", "")},
+        "doctor_name": payload.get("doctor_name") or clinic.get("attending_doctor") or "Attending Physician",
+        "note_for_doctor": payload.get("note") or "",
+    }
+
+
+@app.post("/api/doctor-ping/{token}/complete")
+def complete_doctor_ping(token: str, body: DoctorPingCompleteBody) -> dict[str, Any]:
+    payload = _verify_token(token)
+    if not payload or payload.get("kind") != "doctor_ping":
+        raise HTTPException(status_code=401, detail="Invalid or expired mobile doctor link")
+    enc = db.get_encounter(str(payload.get("encounter_id", "")))
+    if not enc:
+        raise HTTPException(status_code=404, detail="Encounter not found")
+    clinic = db.get_clinic(enc.get("clinic_id") or "") or db.list_clinics()[0]
+    doctor_name = (body.doctor_name or payload.get("doctor_name") or clinic.get("attending_doctor") or "Attending Physician").strip()
+
+    dictation = (body.dictation_text or "").strip()
+    if dictation:
+        if not enc["dpdp_consent"].get("granted"):
+            enc["dpdp_consent"] = {
+                "granted": True,
+                "mode": "Attending Physician Mobile Sign-Off",
+                "timestamp": _now_iso(),
+                "purpose": enc["dpdp_consent"]["purpose"],
+            }
+        combined = f"{enc.get('doctor_dictation', '').strip()}\nMobile Doctor Dictation ({doctor_name}): {dictation}".strip()
+        enc["doctor_dictation"] = combined
+        enc["guardrails"]["doctor_signed_off"] = False
+        try:
+            enc = _apply_bedrock_analysis(
+                enc,
+                enc["intake"].get("transcript", ""),
+                combined,
+                extra_ctx="Doctor dictated missing vitals/proof via 1-tap mobile ping link. Verify against missing TPA items.",
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"AWS Bedrock mobile clarification failed: {exc}")
+
+    if body.approve_and_lock:
+        enc = _apply_doctor_signoff(enc, doctor_name, source_label="Mobile 1-Tap")
+
+    return {"encounter": enc, "clinic": {"id": clinic["id"], "name": clinic["name"], "city": clinic["city"]}, "doctor_name": doctor_name}
+
+
 @app.post("/api/encounters/{encounter_id}/signoff")
 def signoff_encounter(encounter_id: str, body: SignOffBody, request: Request) -> dict[str, Any]:
     _, role, _ = _effective_context(request)
@@ -804,19 +1050,7 @@ def signoff_encounter(encounter_id: str, body: SignOffBody, request: Request) ->
         raise HTTPException(status_code=404, detail="Encounter not found")
     _check_clinic_scope(request, enc)
 
-    enc["guardrails"]["doctor_signed_off"] = True
-    enc["guardrails"]["signed_by"] = body.doctor_name
-    enc["guardrails"]["signed_at"] = _now_iso()
-    enc["status"] = "signed_off"
-    enc["updated_at"] = _now_iso()
-    enc["guardrails"]["checks"] = [
-        c for c in enc["guardrails"]["checks"] if c["rule"] != "Doctor Sign-Off Lock"
-    ] + [{"rule": "Doctor Sign-Off Lock", "status": "PASS", "detail": f"Approved by {body.doctor_name}"}]
-    db.save_encounter(enc)
-
-    record_physician_signoff_span(encounter_id, body.doctor_name)
-    _log_trace("EASE_COMPLIANCE", f"Physician Sign-Off Completed ({encounter_id})", f"Locked by {body.doctor_name} · Human-in-loop span sent to Zespan", "PASS", encounter_id, clinic_id=enc.get("clinic_id"))
-    return enc
+    return _apply_doctor_signoff(enc, body.doctor_name, source_label="Workspace")
 
 
 @app.post("/api/encounters/{encounter_id}/medications")

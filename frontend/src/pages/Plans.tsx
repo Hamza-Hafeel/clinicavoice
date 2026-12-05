@@ -37,7 +37,7 @@ const FEATURE_GROUPS: FeatureGroup[] = [
       },
       {
         name: 'Role-Based Access Lock (RBAC)',
-        detail: 'Only Attending Doctors can approve Rx or sign off clinical notes',
+        detail: 'Only Attending Doctors can sign off clinical notes & cashless pre-auth packets',
         starter: true,
         pro: true,
       },
@@ -71,8 +71,14 @@ const FEATURE_GROUPS: FeatureGroup[] = [
         pro: true,
       },
       {
-        name: 'Doctor Formulary & Safety Rx Editor',
-        detail: 'NLEM / WHO medication suggestions with allergy checks & manual/AI edit',
+        name: 'Lab PDF & Handwritten Slip OCR',
+        detail: 'Upload NS1/CBC lab PDFs or admission slip photos; Bedrock extracts vitals & labs automatically',
+        starter: true,
+        pro: true,
+      },
+      {
+        name: '1-Tap Mobile RMO Quick-Fix & Sign-Off',
+        detail: 'TPA desk pings the doctor’s phone via WhatsApp link — zero laptop needed on rounds',
         starter: true,
         pro: true,
       },
@@ -123,7 +129,7 @@ const FEATURE_GROUPS: FeatureGroup[] = [
         pro: true,
       },
       {
-        name: 'A4 Printable Pre-Auth & Rx PDF Packet',
+        name: 'A4 Printable Pre-Auth & Clinical Proofs PDF',
         detail: 'Hospital letterhead A4 PDF ready for Star Health / Medi Assist upload',
         starter: true,
         pro: true,
@@ -222,7 +228,7 @@ export default function PlansPage() {
               {[
                 'Up to 30 inpatient beds & 3 staff logins (RMOs / TPA)',
                 '20-sec voice-to-pre-auth dictation (EN · HI · KN · ML)',
-                'ABDM SOAP notes, ICD-10-CM codes & formulary Rx editor',
+                'ABDM SOAP notes, ICD-10-CM codes & Lab PDF / Slip OCR',
                 'Star Health, HDFC ERGO & New India pre-auth checklists',
                 'DPDP Act 2023 consent log, PII redaction & printable A4 PDF',
               ].map((item) => (
