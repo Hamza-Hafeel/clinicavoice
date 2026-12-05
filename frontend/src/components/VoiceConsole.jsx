@@ -15,11 +15,12 @@ import {
 export default function VoiceConsole({
   encounter,
   health,
+  forcedMode = null,
   onRefresh,
   onOpenSettingsModal,
   onToast,
 }) {
-  const [mode, setMode] = useState('doctor_scribe')
+  const [mode, setMode] = useState(forcedMode || 'doctor_scribe')
   const [noiseProvider, setNoiseProvider] = useState('krisp_viva')
   const [callState, setCallState] = useState('idle') // idle | connecting | live
   const [activeRoomName, setActiveRoomName] = useState('')
@@ -33,6 +34,10 @@ export default function VoiceConsole({
   const roomRef = useRef(null)
   const audioContainerRef = useRef(null)
   const speechRecRef = useRef(null)
+
+  useEffect(() => {
+    if (forcedMode) setMode(forcedMode)
+  }, [forcedMode])
 
   useEffect(() => {
     setTranscriptText(encounter?.doctor_dictation || '')
@@ -224,30 +229,32 @@ export default function VoiceConsole({
           </h2>
         </div>
 
-        <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setMode('patient_intake')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-              mode === 'patient_intake'
-                ? 'bg-white text-[#0F2942] shadow-xs'
-                : 'text-slate-600 hover:text-[#0F2942]'
-            }`}
-          >
-            Patient Intake
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('doctor_scribe')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-              mode === 'doctor_scribe'
-                ? 'bg-[#0F2942] text-white shadow-xs'
-                : 'text-slate-600 hover:text-[#0F2942]'
-            }`}
-          >
-            Doctor Scribe
-          </button>
-        </div>
+        {!forcedMode && (
+          <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setMode('patient_intake')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                mode === 'patient_intake'
+                  ? 'bg-white text-[#0F2942] shadow-xs'
+                  : 'text-slate-600 hover:text-[#0F2942]'
+              }`}
+            >
+              Patient Intake
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('doctor_scribe')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                mode === 'doctor_scribe'
+                  ? 'bg-[#0F2942] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-[#0F2942]'
+              }`}
+            >
+              Doctor Scribe
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Voice Session Card */}
