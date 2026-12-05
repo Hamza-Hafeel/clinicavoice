@@ -84,7 +84,14 @@ export type HealthState = {
   voice_ready: boolean
   ai_ready: boolean
   livekit_url_configured: boolean
+  database?: string
+  clinic_count?: number
   encounter_count: number
+}
+
+export function isSelfPayInsurer(insurer?: string | null): boolean {
+  const v = (insurer || '').trim().toLowerCase()
+  return ['', 'none', 'no insurance', 'self-pay', 'self pay', 'cash', 'self-pay (cash)', 'self-pay / cash', 'none (self-pay)'].includes(v)
 }
 
 async function reqJson<T>(url: string, init?: RequestInit): Promise<T> {

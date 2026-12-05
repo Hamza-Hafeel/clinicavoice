@@ -146,6 +146,22 @@ def record_physician_signoff_span(encounter_id: str, doctor_name: str) -> None:
             pass
 
 
+def is_self_pay(insurer: str) -> bool:
+    val = (insurer or "").strip().lower()
+    return val in {
+        "",
+        "none",
+        "no insurance",
+        "no insurance (self-pay)",
+        "self-pay",
+        "self pay",
+        "cash",
+        "self-pay (cash)",
+        "self-pay / cash",
+        "none (self-pay)",
+    }
+
+
 def analyze_clinical_transcript(
     insurer: str,
     intake_transcript: str,
@@ -180,8 +196,9 @@ def analyze_clinical_transcript(
         "- Keep all strings concise (1-2 sentences each) and always call `emit_clinical_audit`."
     )
 
+    self_pay = is_self_pay(insurer)
     user_prompt = (
-        f"Insurer / TPA: {insurer or 'Star Health'}\n"
+        f"Billing / Insurer Mode: {'Self-Pay / Cash (No Insurance / No TPA — do not invent insurer gaps; set missing_items=[] and denial_risk_pct=0)' if self_pay else (insurer or 'Star Health')}\n"
         f"DPDP PII Redactions Applied: {red_1 + red_2}\n"
         f"Extra Context: {existing_tpa_context or 'None'}\n\n"
         f"Patient Intake Transcript:\n{masked_intake or 'Not provided yet.'}\n\n"
@@ -233,16 +250,28 @@ def analyze_clinical_transcript(
         parsed = _extract_json(msg.content or "{}")
 
     tpa = parsed.setdefault("tpa_audit", {})
-    missing = tpa.get("missing_items") or []
-    checked = tpa.get("checked_items") or []
-    readiness = int(tpa.get("claim_readiness_pct", 50))
-    if not missing and len(checked) >= 2:
-        readiness = max(readiness, 95)
+    if self_pay:
+        tpa["claim_readiness_pct"] = 100
+        tpa["denial_risk_pct"] = 0
+        tpa["estimated_deduction_at_risk_inr"] = 0
+        tpa["rule_reference"] = "Self-Pay OPD · Direct Cash / UPI Settlement (No TPA Claim Required)"
+        tpa["checked_items"] = [
+            "No insurer pre-auth required (Self-Pay / Cash visit)",
+            "ABDM SOAP clinical note & itemized OPD settlement ready",
+        ]
+        tpa["missing_items"] = []
         tpa["suggested_follow_up_question"] = ""
-    elif missing:
-        readiness = min(readiness, 78)
-    tpa["claim_readiness_pct"] = max(0, min(100, readiness))
-    tpa["denial_risk_pct"] = 100 - tpa["claim_readiness_pct"]
+    else:
+        missing = tpa.get("missing_items") or []
+        checked = tpa.get("checked_items") or []
+        readiness = int(tpa.get("claim_readiness_pct", 50))
+        if not missing and len(checked) >= 2:
+            readiness = max(readiness, 95)
+            tpa["suggested_follow_up_question"] = ""
+        elif missing:
+            readiness = min(readiness, 78)
+        tpa["claim_readiness_pct"] = max(0, min(100, readiness))
+        tpa["denial_risk_pct"] = 100 - tpa["claim_readiness_pct"]
 
     parsed["_meta"] = {
         "model": completion.model or model,

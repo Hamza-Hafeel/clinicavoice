@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import db
-from bedrock_engine import analyze_clinical_transcript, record_physician_signoff_span
+from bedrock_engine import analyze_clinical_transcript, is_self_pay, record_physician_signoff_span
 from tpa_rules import fresh_seed_map
 
 ENV_PATH = os.path.join(os.path.dirname(__file__), ".env")
@@ -158,6 +158,7 @@ def health() -> dict[str, Any]:
         "voice_ready": bool(os.getenv("HEYKOALA_API_KEY")),
         "ai_ready": bool(os.getenv("OPENROUTER_API_KEY")),
         "livekit_url_configured": bool(lk_url),
+        "database": "postgresql",
         "clinic_count": len(db.list_clinics()),
         "encounter_count": len(db.list_encounters()),
     }
@@ -226,21 +227,24 @@ def create_encounter(body: CreateEncounterBody) -> dict[str, Any]:
     enc_id = db.next_encounter_id()
     now = _now_iso()
     clinic = db.get_clinic(body.clinic_id) or db.list_clinics()[0]
+    raw_insurer = (body.insurer or "").strip()
+    self_pay = is_self_pay(raw_insurer)
+    insurer_label = "Self-Pay (Cash)" if self_pay else raw_insurer
     encounter = {
         "id": enc_id,
         "clinic_id": clinic["id"],
         "patient_name": body.patient_name.strip(),
         "age_sex": body.age_sex.strip() or "45M",
         "city": body.city.strip() or clinic["city"],
-        "insurer": body.insurer.strip() or "Star Health",
-        "policy_no": body.policy_no.strip() or f"POL-{enc_id.replace('OPD-', '')}",
+        "insurer": insurer_label,
+        "policy_no": "" if self_pay else (body.policy_no.strip() or f"POL-{enc_id.replace('OPD-', '')}"),
         "estimated_bill_inr": body.estimated_bill_inr,
         "status": "awaiting_intake",
         "dpdp_consent": {
             "granted": False,
             "mode": "Pending Verbal / Click Consent",
             "timestamp": None,
-            "purpose": "OPD Pre-Triage, Ambient Clinical Notes & Cashless Pre-Auth",
+            "purpose": "OPD Pre-Triage, Ambient Clinical Notes & Direct Settlement" if self_pay else "OPD Pre-Triage, Ambient Clinical Notes & Cashless Pre-Auth",
         },
         "intake": {
             "chief_complaint": "Awaiting patient voice intake...",
@@ -255,13 +259,13 @@ def create_encounter(body: CreateEncounterBody) -> dict[str, Any]:
         "soap": {"subjective": "", "objective": "", "assessment": "", "plan": ""},
         "icd_codes": [],
         "tpa_audit": {
-            "claim_readiness_pct": 0,
-            "denial_risk_pct": 100,
-            "estimated_deduction_at_risk_inr": body.estimated_bill_inr,
-            "rule_reference": f"{body.insurer} Cashless Pre-Auth SOP",
-            "checked_items": [],
-            "missing_items": ["Patient intake & clinical note required before billing"],
-            "suggested_follow_up_question": "Start patient voice intake or doctor dictation to begin.",
+            "claim_readiness_pct": 100 if self_pay else 0,
+            "denial_risk_pct": 0 if self_pay else 100,
+            "estimated_deduction_at_risk_inr": 0 if self_pay else body.estimated_bill_inr,
+            "rule_reference": "Self-Pay OPD · Direct Cash / UPI Settlement (No TPA Claim Required)" if self_pay else f"{insurer_label} Cashless Pre-Auth SOP",
+            "checked_items": ["No insurer pre-auth required (Self-Pay / Cash visit)"] if self_pay else [],
+            "missing_items": [] if self_pay else ["Patient intake & clinical note required before billing"],
+            "suggested_follow_up_question": "" if self_pay else "Start patient voice intake or doctor dictation to begin.",
         },
         "guardrails": {
             "autonomous_diagnosis_blocked": True,
@@ -317,6 +321,7 @@ def _apply_bedrock_analysis(encounter: dict[str, Any], intake_text: str, doctor_
     guard = result.get("guardrail_summary", {})
     readiness = int(tpa.get("claim_readiness_pct", 50))
     denial = int(tpa.get("denial_risk_pct", max(0, 100 - readiness)))
+    self_pay = is_self_pay(encounter.get("insurer", ""))
 
     encounter["soap"] = {
         "subjective": soap.get("subjective", encounter["soap"].get("subjective", "")),
@@ -328,15 +333,15 @@ def _apply_bedrock_analysis(encounter: dict[str, Any], intake_text: str, doctor_
     encounter["intake"]["triage_level"] = result.get("triage_level", encounter["intake"].get("triage_level", "Routine"))
     encounter["intake"]["red_flags"] = result.get("red_flags", encounter["intake"].get("red_flags", []))
     encounter["tpa_audit"] = {
-        "claim_readiness_pct": readiness,
-        "denial_risk_pct": denial,
-        "estimated_deduction_at_risk_inr": 0 if readiness >= 85 else int(tpa.get("estimated_deduction_at_risk_inr", encounter["estimated_bill_inr"] // 2)),
+        "claim_readiness_pct": 100 if self_pay else readiness,
+        "denial_risk_pct": 0 if self_pay else denial,
+        "estimated_deduction_at_risk_inr": 0 if (self_pay or readiness >= 85) else int(tpa.get("estimated_deduction_at_risk_inr", encounter["estimated_bill_inr"] // 2)),
         "rule_reference": tpa.get("rule_reference", encounter["tpa_audit"].get("rule_reference", "")),
         "checked_items": tpa.get("checked_items", []),
-        "missing_items": tpa.get("missing_items", []),
-        "suggested_follow_up_question": tpa.get("suggested_follow_up_question", ""),
+        "missing_items": [] if self_pay else tpa.get("missing_items", []),
+        "suggested_follow_up_question": "" if self_pay else tpa.get("suggested_follow_up_question", ""),
     }
-    encounter["status"] = "claim_ready" if readiness >= 85 else "tpa_flagged"
+    encounter["status"] = "claim_ready" if (self_pay or readiness >= 85) else "tpa_flagged"
     if encounter["guardrails"].get("doctor_signed_off"):
         encounter["status"] = "signed_off"
 
@@ -345,9 +350,9 @@ def _apply_bedrock_analysis(encounter: dict[str, Any], intake_text: str, doctor_
         {"rule": "DPDP Consent Gate", "status": "PASS" if consent_ok else "FLAGGED", "detail": "Verbal/UI consent verified" if consent_ok else "Consent flag missing"},
         {"rule": "No Autonomous Rx/Dx", "status": "PASS", "detail": f"Assistive output · PII redactions: {meta.get('pii_redactions', 0)}"},
         {
-            "rule": "TPA Proof Completeness",
-            "status": "PASS" if readiness >= 85 else "FLAGGED",
-            "detail": f"Readiness {readiness}% ({len(encounter['tpa_audit']['missing_items'])} gaps remaining)",
+            "rule": "Billing Settlement" if self_pay else "TPA Proof Completeness",
+            "status": "PASS" if (self_pay or readiness >= 85) else "FLAGGED",
+            "detail": "Direct Self-Pay / Cash OPD — no insurer claim needed" if self_pay else f"Readiness {readiness}% ({len(encounter['tpa_audit']['missing_items'])} gaps remaining)",
         },
     ]
     for note in guard.get("safety_notes", [])[:2]:

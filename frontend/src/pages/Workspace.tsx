@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HeyKoalaCall, type CallStatus, type TranscriptSegment } from '@heykoalaai/client'
-import { Button, Icon, Kicker, Logo, Pill, PlusMark, ReadinessRing, Rings, Seal, Swoosh, WaveBars, cx } from '../components/ui'
-import { ClaimScene, KioskScene, ScribeScene } from '../components/scenes'
-import { initialResolved, inr, intakeFields, intakeScript, proofs, type ProofId } from '../data/demo'
+import { Button, Icon, Logo, Pill, ReadinessRing, WaveBars, cx } from '../components/ui'
+import { inr, intakeFields, intakeScript } from '../data/demo'
 import { readInitialStep } from '../lib/hooks'
 import {
   analyzeEncounter,
@@ -11,6 +10,7 @@ import {
   fetchClinics,
   fetchEncounters,
   fetchHealth,
+  isSelfPayInsurer,
   resetEncounter,
   resolveEncounterGap,
   signOffEncounter,
@@ -23,20 +23,6 @@ import {
 } from '../lib/api'
 
 type Step = 0 | 1 | 2
-
-const steps = [
-  { label: 'Patient intake', who: 'Waiting room kiosk', icon: 'mic' },
-  { label: 'Doctor scribe', who: 'Consultation room', icon: 'stetho' },
-  { label: 'TPA desk', who: 'Billing & cashless desk', icon: 'shield' },
-]
-
-const headlines = ['1. Patient speaks symptoms', '2. Doctor dictates 20s note', '3. Clear claim before billing']
-const descs = [
-  'Tap the mic and talk naturally. Consent, symptoms, and allergies fill the doctor’s triage card automatically.',
-  'Review the patient summary, dictate clinical findings, and generate a structured ABDM SOAP note in seconds.',
-  'Catch missing proofs before submitting to the insurer. Confirm vitals or labs, then sign and export the claim packet.',
-]
-const scenes = [KioskScene, ScribeScene, ClaimScene]
 
 const SAMPLE_DICTATIONS: Record<string, string> = {
   'OPD-104':
@@ -70,18 +56,18 @@ function getRecognition(): SpeechRec | null {
   return Ctor ? new Ctor() : null
 }
 
-function Panel({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cx('rounded-[26px] bg-white shadow-card ring-1 ring-teal-100', className)}>{children}</div>
+function Card({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx('rounded-2xl border border-teal-100 bg-white shadow-sm', className)}>{children}</div>
 }
 
-function PanelTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+function CardHeader({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
   return (
-    <div className="-mx-6 -mt-6 mb-5 flex flex-wrap items-center justify-between gap-3 rounded-t-[26px] bg-gradient-to-r from-teal-800 via-teal-700 to-teal-500 px-6 py-4 text-white">
-      <h2 className="flex items-center gap-2.5 font-display text-[22px] leading-none">
-        <PlusMark className="size-6" />
-        {children}
-      </h2>
-      {aside}
+    <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-teal-100/80 pb-3.5">
+      <div>
+        <h2 className="text-base font-semibold text-teal-950">{title}</h2>
+        {subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}
+      </div>
+      {right}
     </div>
   )
 }
@@ -94,19 +80,21 @@ export default function Workspace() {
   const [encounters, setEncounters] = useState<Encounter[]>([])
   const [selectedId, setSelectedId] = useState('OPD-104')
   const [traces, setTraces] = useState<TraceEvent[]>([])
+  const [totalAtRisk, setTotalAtRisk] = useState(0)
   const [health, setHealth] = useState<HealthState | null>(null)
-  const [totalAtRisk, setTotalAtRisk] = useState(111500)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const [lines, setLines] = useState(0)
   const [listening, setListening] = useState(false)
   const [liveCallState, setLiveCallState] = useState<'idle' | 'connecting' | 'live'>('idle')
-  const [agentStatus, setAgentStatus] = useState<CallStatus>('idle')
+  const [agentStatus, setAgentStatus] = useState<CallStatus | 'idle' | 'connecting'>('idle')
   const [liveSegments, setLiveSegments] = useState<TranscriptSegment[]>([])
-  const [activeRoom, setActiveRoom] = useState('')
+  const [activeRoom, setActiveRoom] = useState<string | null>(null)
+
   const [dictation, setDictation] = useState('')
   const [dictating, setDictating] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
   const [soapState, setSoapState] = useState<'idle' | 'loading' | 'done'>('idle')
+
   const [addendum, setAddendum] = useState('')
   const [addenda, setAddenda] = useState<string[]>([])
   const [auditing, setAuditing] = useState(false)
@@ -124,8 +112,8 @@ export default function Workspace() {
     city: 'Mangaluru',
     default_language: 'Kannada',
     attending_doctor: 'Dr. Arvind Kamath',
-    billing_officer: 'Meera Rao (TPA Desk)',
-    reception_desk: 'Front Desk',
+    billing_officer: 'Priya Nair',
+    reception_desk: 'OPD Reception 1',
   }
 
   const refreshAll = useCallback(async () => {
@@ -150,6 +138,7 @@ export default function Workspace() {
   }, [refreshAll])
 
   const activeEnc = encounters.find((e) => e.id === selectedId) || encounters[0] || null
+  const selfPay = isSelfPayInsurer(activeEnc?.insurer)
 
   useEffect(() => {
     if (!activeEnc) return
@@ -173,7 +162,6 @@ export default function Workspace() {
     }
   }, [])
 
-  // Replay script ticker when running the guided kiosk intake simulation
   useEffect(() => {
     if (!listening) return
     if (lines >= intakeScript.length) {
@@ -260,24 +248,29 @@ export default function Workspace() {
     } catch (err) {
       setLiveCallState('idle')
       setAgentStatus('idle')
-      setNotice(err instanceof Error ? err.message : 'Failed to start voice call')
+      setNotice(err instanceof Error ? err.message : 'Unable to start voice session')
     }
   }
 
-  const stopLiveHeyKoalaCall = async () => {
-    if (koalaRef.current) {
-      await koalaRef.current.end()
-      koalaRef.current = null
-    }
+  const stopLiveHeyKoalaCall = () => {
+    koalaRef.current?.end()
+    koalaRef.current = null
     setLiveCallState('idle')
-    setAgentStatus('ended')
+    setAgentStatus('idle')
     refreshAll()
   }
 
   const toggleDictate = () => {
-    if (dictating) return recRef.current?.stop()
+    if (dictating) {
+      recRef.current?.stop()
+      setDictating(false)
+      return
+    }
     const rec = getRecognition()
-    if (!rec) return setNotice('Browser speech recognition unavailable here. Type notes or use sample dictation.')
+    if (!rec) {
+      setNotice('Browser speech recognition is unavailable here — use Start voice call or type dictation directly.')
+      return
+    }
     rec.lang = 'en-IN'
     rec.continuous = true
     rec.interimResults = false
@@ -299,7 +292,10 @@ export default function Workspace() {
 
   const generateSoap = async () => {
     if (!activeEnc) return
-    const text = dictation.trim() || SAMPLE_DICTATIONS[activeEnc.id] || SAMPLE_DICTATIONS['OPD-104']
+    const text =
+      dictation.trim() ||
+      SAMPLE_DICTATIONS[activeEnc.id] ||
+      `${activeEnc.patient_name} (${activeEnc.age_sex}) evaluated in OPD. Baseline vitals stable; conservative management and follow-up advised.`
     if (!dictation.trim()) setDictation(text)
     setSoapState('loading')
     try {
@@ -315,7 +311,11 @@ export default function Workspace() {
       setEncounters((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
       setSoapState('done')
       await refreshAll()
-      setNotice(`Bedrock SOAP & TPA audit complete · ${updated.tpa_audit.claim_readiness_pct}% ready`)
+      setNotice(
+        isSelfPayInsurer(updated.insurer)
+          ? 'Bedrock SOAP note generated · Self-Pay OPD ready for sign-off'
+          : `Bedrock SOAP & TPA audit complete · ${updated.tpa_audit.claim_readiness_pct}% ready`,
+      )
     } catch (err) {
       setSoapState('done')
       setNotice(err instanceof Error ? err.message : 'Bedrock analysis failed')
@@ -407,7 +407,7 @@ export default function Workspace() {
             resourceType: 'Composition',
             status: activeEnc.guardrails?.doctor_signed_off ? 'final' : 'preliminary',
             title: 'OPD Consultation Note',
-            author: [{ display: activeEnc.guardrails?.signed_by || 'Dr. Arvind Kamath' }],
+            author: [{ display: activeEnc.guardrails?.signed_by || activeClinic.attending_doctor }],
           },
         },
         {
@@ -442,8 +442,8 @@ export default function Workspace() {
     URL.revokeObjectURL(a.href)
   }
 
-  const readiness = activeEnc?.tpa_audit?.claim_readiness_pct ?? 45
-  const missingItems = activeEnc?.tpa_audit?.missing_items || []
+  const readiness = selfPay ? 100 : (activeEnc?.tpa_audit?.claim_readiness_pct ?? 45)
+  const missingItems = selfPay ? [] : (activeEnc?.tpa_audit?.missing_items || [])
   const checkedItems = activeEnc?.tpa_audit?.checked_items || []
   const isSigned = Boolean(activeEnc?.guardrails?.doctor_signed_off)
   const intakeDone = lines >= intakeScript.length || Boolean(activeEnc?.intake?.transcript)
@@ -454,20 +454,29 @@ export default function Workspace() {
     .slice(0, 2)
     .toUpperCase()
 
+  const stepTabs = [
+    { label: '1. Patient Intake', desc: 'Voice triage & DPDP consent' },
+    { label: '2. Doctor Scribe', desc: 'Dictation & SOAP note' },
+    { label: selfPay ? '3. Billing & Sign-off' : '3. TPA Desk & Sign-off', desc: selfPay ? 'Cash OPD settlement' : 'Pre-auth checklist' },
+  ]
+
   const sidebar = (
-    <div className="relative flex h-full flex-col overflow-x-hidden overflow-y-auto bg-gradient-to-b from-teal-950 via-teal-900 to-teal-800 p-5 text-white">
-      <Rings className="pointer-events-none absolute -bottom-40 -left-40 size-[520px]" />
-      <div className="relative flex items-center justify-between">
+    <div className="flex h-full flex-col overflow-x-hidden overflow-y-auto bg-[#074448] p-4 text-white">
+      <div className="flex items-center justify-between px-1 py-1">
         <Logo light />
-        <button onClick={() => setNavOpen(false)} className="grid size-9 place-items-center rounded-full hover:bg-white/10 md:hidden" aria-label="Close menu">
+        <button onClick={() => setNavOpen(false)} className="grid size-8 place-items-center rounded-lg hover:bg-white/10 md:hidden" aria-label="Close menu">
           <Icon name="x" />
         </button>
       </div>
 
-      <div className="relative mt-6">
+      {/* Clinic Switcher */}
+      <div className="mt-5 rounded-xl bg-white/10 p-3 ring-1 ring-white/15">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-100">Clinic workspace</span>
-          <button onClick={() => setNewClinicOpen(true)} className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold hover:bg-white/25">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">Clinic Workspace</span>
+          <button
+            onClick={() => setNewClinicOpen(true)}
+            className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-white/25"
+          >
             + Clinic
           </button>
         </div>
@@ -479,59 +488,56 @@ export default function Workspace() {
             setLines(0)
             setAddenda([])
           }}
-          className="mt-2 h-10 w-full rounded-xl bg-white/15 px-3 text-sm font-semibold text-white outline-none ring-1 ring-white/25 focus:bg-teal-900"
+          className="mt-2 h-9 w-full rounded-lg bg-[#053538] px-2.5 text-xs font-semibold text-white outline-none ring-1 ring-white/20 focus:ring-teal-300"
         >
           {(clinics.length ? clinics : [activeClinic]).map((c) => (
-            <option key={c.id} value={c.id} className="bg-teal-950 text-white">
+            <option key={c.id} value={c.id} className="bg-[#053538] text-white">
               {c.name} ({c.city})
             </option>
           ))}
         </select>
       </div>
 
-      <div className="relative mt-6 text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-100">Encounter flow</div>
-      <nav className="relative mt-3 space-y-1.5" aria-label="Workflow steps">
-        {steps.map((s, i) => {
-          const active = step === i
-          const done =
-            (i === 0 && Boolean(activeEnc?.dpdp_consent?.granted)) ||
-            (i === 1 && soapState === 'done') ||
-            (i === 2 && isSigned)
-          return (
-            <button key={s.label} onClick={() => goto(i as Step)} className={cx('flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left transition', active ? 'bg-white text-teal-900 shadow-soft' : 'hover:bg-white/10')}>
-              <span className={cx('grid size-10 shrink-0 place-items-center rounded-xl', active ? 'bg-teal-700 text-white' : 'bg-white/15')}>
-                {done ? <Icon name="check" className="size-5" strokeWidth={2.6} /> : <Icon name={s.icon} className="size-5" />}
-              </span>
-              <span>
-                <span className="block font-semibold leading-tight">{s.label}</span>
-                <span className={cx('block text-xs', active ? 'text-muted' : 'text-teal-100')}>
-                  Step {i + 1} · {s.who}
-                </span>
-              </span>
-            </button>
-          )
-        })}
-      </nav>
-
-      <div className="relative mt-8 flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-100">Today&apos;s OPD · {encounters.length}</span>
-        <button onClick={() => setNewPatientOpen(true)} className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold hover:bg-white/25">
-          + New
+      {/* Patient Queue */}
+      <div className="mt-6 flex items-center justify-between px-1">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-200">Today&apos;s OPD ({encounters.length})</span>
+        <button
+          onClick={() => setNewPatientOpen(true)}
+          className="rounded-md bg-teal-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-teal-400"
+        >
+          + Patient
         </button>
       </div>
-      <ul className="relative mt-3 space-y-1">
+
+      <ul className="mt-2.5 space-y-1.5">
         {encounters.map((q) => {
           const active = q.id === activeEnc?.id
+          const qSelfPay = isSelfPayInsurer(q.insurer)
           const r = q.tpa_audit?.claim_readiness_pct ?? 0
-          const qStatus = q.guardrails?.doctor_signed_off ? 'Signed' : r >= 85 ? 'Ready' : `${r}% Needs proof`
+          const qBadge = q.guardrails?.doctor_signed_off
+            ? 'Signed'
+            : qSelfPay
+            ? 'Self-Pay'
+            : r >= 85
+            ? 'TPA Ready'
+            : `${r}% Proof Needed`
+
           return (
             <li key={q.id}>
               <button
                 type="button"
                 onClick={() => selectPatient(q.id)}
-                className={cx('flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition', active ? 'glass' : 'hover:bg-white/10')}
+                className={cx(
+                  'flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition',
+                  active ? 'bg-white text-teal-950 shadow-sm' : 'text-white hover:bg-white/10',
+                )}
               >
-                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/15 text-xs font-semibold">
+                <span
+                  className={cx(
+                    'grid size-8 shrink-0 place-items-center rounded-lg text-xs font-bold',
+                    active ? 'bg-teal-700 text-white' : 'bg-white/15 text-white',
+                  )}
+                >
                   {q.patient_name
                     .split(' ')
                     .map((w) => w[0])
@@ -539,9 +545,12 @@ export default function Workspace() {
                     .slice(0, 2)}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-semibold">{q.patient_name}</div>
-                  <div className="truncate text-xs text-teal-100">
-                    {q.insurer} · {qStatus}
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="truncate text-sm font-semibold">{q.patient_name}</span>
+                    <span className={cx('text-[10px] font-mono', active ? 'text-muted' : 'text-teal-200')}>{q.id}</span>
+                  </div>
+                  <div className={cx('truncate text-xs', active ? 'text-muted' : 'text-teal-100/80')}>
+                    {qSelfPay ? 'Cash OPD' : q.insurer} · {qBadge}
                   </div>
                 </div>
               </button>
@@ -550,17 +559,26 @@ export default function Workspace() {
         })}
       </ul>
 
-      <div className="relative mt-auto pt-8">
-        <div className="rounded-2xl bg-white/12 p-4 ring-1 ring-white/25">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-teal-100">Cashless value at risk</div>
-          <div className="mt-1 text-2xl font-bold tabular-nums">{inr(totalAtRisk)}</div>
+      <div className="mt-auto pt-6">
+        <div className="rounded-xl bg-white/10 p-3.5 ring-1 ring-white/15">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">Clinic Cashless Exposure</div>
+          <div className="mt-1 text-xl font-bold tabular-nums">{inr(totalAtRisk)}</div>
+          <div className="mt-0.5 text-[11px] text-teal-100/80">
+            {totalAtRisk === 0 ? 'All claims verified or self-pay' : 'Pending pre-auth documentation'}
+          </div>
         </div>
         <div className="mt-3 flex gap-2">
-          <button onClick={resetAll} className="flex flex-1 items-center justify-center gap-2 rounded-full py-2.5 text-sm font-semibold text-teal-50 hover:bg-white/10">
-            <Icon name="refresh" className="size-4" /> Reset
+          <button
+            onClick={resetAll}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-white/10 py-2 text-xs font-semibold text-white hover:bg-white/20"
+          >
+            <Icon name="refresh" className="size-3.5" /> Reset Demo
           </button>
-          <a href="/" className="flex flex-1 items-center justify-center gap-2 rounded-full py-2.5 text-sm font-semibold text-teal-50 hover:bg-white/10">
-            <Icon name="home" className="size-4" /> Website
+          <a
+            href="/"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-white/10 py-2 text-xs font-semibold text-white hover:bg-white/20"
+          >
+            <Icon name="home" className="size-3.5" /> Home
           </a>
         </div>
       </div>
@@ -568,46 +586,66 @@ export default function Workspace() {
   )
 
   return (
-    <div className="min-h-screen bg-teal-50 md:pl-[272px]">
-      <aside className="no-print fixed inset-y-0 left-0 z-40 hidden w-[272px] md:block">{sidebar}</aside>
+    <div className="min-h-screen bg-[#f2f7f7] text-teal-950 md:pl-[268px]">
+      <aside className="no-print fixed inset-y-0 left-0 z-40 hidden w-[268px] md:block">{sidebar}</aside>
       {navOpen && (
         <div className="no-print fixed inset-0 z-50 md:hidden">
           <div className="absolute inset-0 bg-teal-950/50" onClick={() => setNavOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-[272px] max-w-[85vw]">{sidebar}</aside>
+          <aside className="absolute inset-y-0 left-0 w-[268px] max-w-[85vw]">{sidebar}</aside>
         </div>
       )}
 
-      {/* Teal hero band */}
-      <div className="relative overflow-hidden bg-teal-banner text-white">
-        <Rings className="pointer-events-none absolute -right-40 -top-64 size-[760px] animate-spin-slow" />
-        <header className="no-print relative z-30 flex h-[72px] items-center gap-3 border-b border-white/15 px-5 lg:px-8">
-          <button onClick={() => setNavOpen(true)} className="grid size-10 place-items-center rounded-full hover:bg-white/10 md:hidden" aria-label="Open menu">
+      {/* Clean SaaS Top Bar */}
+      <header className="no-print sticky top-0 z-30 border-b border-teal-100 bg-white/95 backdrop-blur">
+        <div className="flex flex-wrap items-center gap-3 px-5 py-3 lg:px-8">
+          <button onClick={() => setNavOpen(true)} className="grid size-9 place-items-center rounded-lg border border-teal-100 hover:bg-teal-50 md:hidden" aria-label="Open menu">
             <Icon name="menu" />
           </button>
-          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white text-sm font-semibold text-teal-800">{initials}</span>
-          <div className="min-w-0">
-            <div className="truncate font-semibold">
-              {activeEnc?.patient_name || 'Ramesh Shetty'}, {activeEnc?.age_sex || '54M'}{' '}
-              <span className="font-normal text-teal-100">· {activeEnc?.id || 'OPD-104'}</span>
-            </div>
-            <div className="truncate text-sm text-teal-100">
-              {activeEnc?.insurer || 'Star Health'} · Policy {activeEnc?.policy_no || 'SH-KA-994821'}
+
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-teal-700 text-sm font-bold text-white">{initials}</span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="truncate font-semibold text-teal-950">
+                  {activeEnc?.patient_name || 'Ramesh Shetty'}, {activeEnc?.age_sex || '54M'}
+                </span>
+                <span className="rounded-md bg-teal-50 px-2 py-0.5 font-mono text-xs font-semibold text-teal-800 ring-1 ring-teal-200">
+                  {activeEnc?.id || 'OPD-104'}
+                </span>
+                {selfPay ? (
+                  <Pill tone="teal">Self-Pay (Cash OPD)</Pill>
+                ) : (
+                  <Pill tone="lav">
+                    {activeEnc?.insurer || 'Star Health'} {activeEnc?.policy_no ? `· ${activeEnc.policy_no}` : ''}
+                  </Pill>
+                )}
+              </div>
+              <div className="mt-0.5 text-xs text-muted">
+                {activeClinic.name}, {activeClinic.city} · Est. Bill {inr(activeEnc?.estimated_bill_inr || 0)}
+              </div>
             </div>
           </div>
-          <div className="ml-auto flex items-center gap-2">
-            <Pill tone={health?.voice_ready && health?.ai_ready ? 'white' : 'amber'} className="hidden sm:inline-flex">
-              {liveCallState === 'live' ? `Voice: ${agentStatus}` : 'Voice & AI Ready'}
-            </Pill>
-            <Pill tone="white" className="hidden lg:inline-flex">
-              {activeClinic.name} · {activeClinic.city}
-            </Pill>
-            <label className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-teal-950 shadow-soft">
-              <span className="text-muted">Role:</span>
+
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <span
+              className={cx(
+                'hidden sm:inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium ring-1',
+                health?.voice_ready && health?.ai_ready
+                  ? 'bg-emerald-50 text-emerald-800 ring-emerald-200'
+                  : 'bg-amber-50 text-amber-800 ring-amber-200',
+              )}
+            >
+              <span className={cx('size-2 rounded-full', liveCallState === 'live' ? 'animate-pulse bg-emerald-500' : 'bg-emerald-600')} />
+              {liveCallState === 'live' ? `Voice: ${agentStatus}` : 'Voice + Bedrock + Postgres'}
+            </span>
+
+            <label className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-1.5 text-xs font-semibold text-teal-950">
+              <span className="text-muted">Signed in:</span>
               <select
                 aria-label="Staff role"
                 value={staffRole}
                 onChange={(e) => setStaffRole(e.target.value as StaffRole)}
-                className="bg-transparent font-semibold text-teal-900 outline-none cursor-pointer"
+                className="cursor-pointer bg-transparent font-semibold text-teal-900 outline-none"
               >
                 <option value="doctor">{activeClinic.attending_doctor} (Doctor)</option>
                 <option value="billing">{activeClinic.billing_officer} (Billing)</option>
@@ -615,74 +653,99 @@ export default function Workspace() {
               </select>
             </label>
           </div>
-        </header>
-
-        <div className="no-print relative flex gap-2 overflow-x-auto px-5 pt-4 md:hidden">
-          {steps.map((s, i) => (
-            <button key={s.label} onClick={() => goto(i as Step)} className={cx('whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-semibold', step === i ? 'bg-white text-teal-900' : 'glass text-white')}>
-              {i + 1}. {s.label}
-            </button>
-          ))}
         </div>
 
-        <section key={step} className="relative grid items-center gap-6 px-5 pb-24 pt-5 lg:grid-cols-[1.2fr_0.8fr] lg:px-8 lg:pt-6">
-          <div className="animate-rise">
-            <Kicker light>
-              Step {step + 1} of 3 · {steps[step].who}
-            </Kicker>
-            <h1 className="mt-2.5 font-display text-[38px] leading-[0.98] tracking-tight sm:text-[52px]">{headlines[step]}</h1>
-            <p className="mt-2.5 max-w-xl text-base leading-relaxed text-teal-50/90">{descs[step]}</p>
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              <Seal value={`${readiness}%`} label="TPA ready" className="size-[76px]" />
-              <Seal
-                value={missingItems.length ? inr(activeEnc?.tpa_audit?.estimated_deduction_at_risk_inr || 26500) : '₹0'}
-                label="at risk"
-                tone="white"
-                className="size-[76px]"
-              />
-              <Seal value={`${step + 1}/3`} label="step" tone="white" className="size-[76px]" />
-            </div>
-          </div>
-          <div className="relative hidden h-[240px] animate-rise lg:block" style={{ animationDelay: '.15s' }}>
-            {(() => {
-              const Scene = scenes[step]
-              return <Scene />
-            })()}
-          </div>
-        </section>
-        <Swoosh fill="#EFF9F9" />
-      </div>
+        {/* Clean Stepper + Patient Status Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-teal-100/80 bg-[#f8fbfb] px-5 py-2.5 lg:px-8">
+          <nav className="flex flex-wrap gap-1.5" aria-label="Encounter workflow steps">
+            {stepTabs.map((t, i) => {
+              const active = step === i
+              const done =
+                (i === 0 && Boolean(activeEnc?.dpdp_consent?.granted)) ||
+                (i === 1 && soapState === 'done') ||
+                (i === 2 && isSigned)
+              return (
+                <button
+                  key={t.label}
+                  onClick={() => goto(i as Step)}
+                  className={cx(
+                    'flex items-center gap-2 rounded-lg px-3.5 py-2 text-left text-xs font-semibold transition',
+                    active
+                      ? 'bg-teal-700 text-white shadow-sm'
+                      : 'bg-white text-teal-900 ring-1 ring-teal-200/80 hover:bg-teal-50',
+                  )}
+                >
+                  {done && !active && <Icon name="check" className="size-3.5 text-emerald-600" strokeWidth={2.8} />}
+                  <span>{t.label}</span>
+                  <span className={cx('hidden lg:inline font-normal', active ? 'text-teal-100' : 'text-muted')}>· {t.desc}</span>
+                </button>
+              )
+            })}
+          </nav>
 
-      <main className="relative z-10 -mt-16 px-5 pb-12 lg:px-8">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-lg bg-white px-2.5 py-1.5 font-medium ring-1 ring-teal-100">
+              Consent:{' '}
+              <strong className={activeEnc?.dpdp_consent?.granted ? 'text-emerald-700' : 'text-amber-700'}>
+                {activeEnc?.dpdp_consent?.granted ? 'DPDP Verified' : 'Pending'}
+              </strong>
+            </span>
+            {selfPay ? (
+              <span className="rounded-lg bg-emerald-50 px-2.5 py-1.5 font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                Direct Cash Settlement · ₹0 TPA Risk
+              </span>
+            ) : (
+              <>
+                <span className="rounded-lg bg-white px-2.5 py-1.5 font-medium ring-1 ring-teal-100">
+                  TPA Readiness: <strong className={readiness >= 85 ? 'text-emerald-700' : 'text-amber-700'}>{readiness}%</strong>
+                </span>
+                <span className="rounded-lg bg-white px-2.5 py-1.5 font-medium ring-1 ring-teal-100">
+                  At Risk:{' '}
+                  <strong className={missingItems.length ? 'text-[#b9402f]' : 'text-emerald-700'}>
+                    {missingItems.length ? inr(activeEnc?.tpa_audit?.estimated_deduction_at_risk_inr || 0) : '₹0'}
+                  </strong>
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1400px] px-5 py-6 lg:px-8">
         {step === 0 && (
           <div className="grid gap-6 xl:grid-cols-[1.15fr_1fr]">
-            <Panel className="p-6">
-              <PanelTitle aside={listening || liveCallState === 'live' ? <WaveBars n={8} /> : <Pill tone="white">EN · HI · KN · ML</Pill>}>
-                Patient voice check-in
-              </PanelTitle>
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-teal-50 p-4">
-                <div className="flex items-center gap-4">
+            <Card className="p-6">
+              <CardHeader
+                title="Voice Check-in & Consent"
+                subtitle="Capture spoken symptoms in English, Hindi, Kannada, or Malayalam (Hey Koala)"
+                right={listening || liveCallState === 'live' ? <WaveBars n={8} /> : <Pill tone="teal">EN · HI · KN · ML</Pill>}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-teal-100 bg-teal-50/70 p-4">
+                <div className="flex items-center gap-3.5">
                   <button
                     onClick={() => (liveCallState === 'live' ? stopLiveHeyKoalaCall() : startLiveHeyKoalaCall('patient_intake'))}
                     disabled={liveCallState === 'connecting'}
-                    className={cx('relative grid size-16 shrink-0 place-items-center rounded-full text-white shadow-glow transition active:scale-95', liveCallState === 'live' ? 'bg-alert' : 'bg-teal-700')}
+                    className={cx(
+                      'relative grid size-12 shrink-0 place-items-center rounded-xl text-white transition active:scale-95',
+                      liveCallState === 'live' ? 'bg-alert' : 'bg-teal-700 hover:bg-teal-800',
+                    )}
                     aria-label={liveCallState === 'live' ? 'End voice call' : 'Start live voice call'}
                   >
-                    {liveCallState === 'live' && <span className="absolute inset-0 animate-pulse-ring rounded-full bg-alert" />}
-                    <Icon name={liveCallState === 'live' ? 'phone' : 'mic'} className="relative size-7" />
+                    <Icon name={liveCallState === 'live' ? 'phone' : 'mic'} className="size-5" />
                   </button>
                   <div className="min-w-0">
-                    <div className="font-display text-2xl text-teal-950">
+                    <div className="text-sm font-semibold text-teal-950">
                       {liveCallState === 'live'
-                        ? `Agent ${agentStatus}… (Tap to end)`
+                        ? `Hey Koala Agent (${agentStatus}) — Tap to end`
                         : liveCallState === 'connecting'
-                        ? 'Connecting voice room…'
-                        : 'Tap mic to start voice check-in'}
+                        ? 'Connecting live room…'
+                        : 'Start Live Patient Voice Check-in'}
                     </div>
-                    <div className="text-sm text-muted">
+                    <div className="text-xs text-muted">
                       {liveCallState === 'live'
-                        ? 'Speak naturally — consent & symptoms fill automatically'
-                        : 'Real-time voice AI · Background crowd noise filtered'}
+                        ? `Room: ${activeRoom || 'live'} · DPDP consent & triage populate automatically`
+                        : 'Noise-cancelled WebRTC audio stream'}
                     </div>
                   </div>
                 </div>
@@ -692,17 +755,23 @@ export default function Workspace() {
                     if (intakeDone && !listening) setLines(0)
                     setListening((l) => !l || intakeDone)
                   }}
-                  className="text-xs font-semibold text-teal-800 underline hover:text-teal-950"
+                  className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50"
                 >
-                  {listening ? 'Pause sample' : 'Preview sample script'}
+                  {listening ? 'Pause preview' : 'Preview sample intake'}
                 </button>
               </div>
-              <div className="mt-5 max-h-80 space-y-3 overflow-y-auto" aria-live="polite">
+
+              <div className="mt-4 max-h-80 space-y-2.5 overflow-y-auto" aria-live="polite">
                 {liveSegments.length > 0 ? (
                   liveSegments.map((seg) => (
-                    <div key={seg.id} className={cx('flex animate-rise', seg.speaker === 'user' && 'justify-end')}>
-                      <div className={cx('max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-snug', seg.speaker === 'agent' ? 'rounded-tl-md bg-teal-50 text-teal-950' : 'rounded-tr-md bg-teal-700 text-white')}>
-                        <div className={cx('mb-0.5 text-[11px] font-semibold uppercase tracking-wider', seg.speaker === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
+                    <div key={seg.id} className={cx('flex', seg.speaker === 'user' && 'justify-end')}>
+                      <div
+                        className={cx(
+                          'max-w-[85%] rounded-xl px-4 py-2.5 text-sm leading-snug',
+                          seg.speaker === 'agent' ? 'bg-teal-50 text-teal-950 ring-1 ring-teal-100' : 'bg-teal-700 text-white',
+                        )}
+                      >
+                        <div className={cx('mb-0.5 text-[10px] font-semibold uppercase tracking-wider', seg.speaker === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
                           {seg.speaker === 'agent' ? 'Hey Koala Agent' : activeEnc?.patient_name || 'Patient'}
                         </div>
                         {seg.text}
@@ -712,58 +781,75 @@ export default function Workspace() {
                 ) : (
                   <>
                     {lines === 0 && !activeEnc?.intake?.transcript && (
-                      <p className="rounded-2xl bg-teal-50 p-6 text-center text-muted">The live transcript and verbal consent will appear here.</p>
+                      <div className="rounded-xl border border-dashed border-teal-200 bg-[#f9fcfc] p-8 text-center text-sm text-muted">
+                        Live conversation transcript and verbal DPDP consent will appear here once check-in begins.
+                      </div>
                     )}
                     {intakeScript.slice(0, lines).map((l, i) => (
-                      <div key={i} className={cx('flex animate-rise', l.who === 'patient' && 'justify-end')}>
-                        <div className={cx('max-w-[85%] rounded-2xl px-4 py-3 text-[15px] leading-snug', l.who === 'agent' ? 'rounded-tl-md bg-teal-50 text-teal-950' : 'rounded-tr-md bg-teal-700 text-white')}>
-                          <div className={cx('mb-0.5 text-[11px] font-semibold uppercase tracking-wider', l.who === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
-                            {l.who === 'agent' ? 'Voice agent' : activeEnc?.patient_name || 'Patient'}
+                      <div key={i} className={cx('flex', l.who === 'patient' && 'justify-end')}>
+                        <div
+                          className={cx(
+                            'max-w-[85%] rounded-xl px-4 py-2.5 text-sm leading-snug',
+                            l.who === 'agent' ? 'bg-teal-50 text-teal-950 ring-1 ring-teal-100' : 'bg-teal-700 text-white',
+                          )}
+                        >
+                          <div className={cx('mb-0.5 text-[10px] font-semibold uppercase tracking-wider', l.who === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
+                            {l.who === 'agent' ? 'Voice Agent' : activeEnc?.patient_name || 'Patient'}
                           </div>
                           {l.text}
                         </div>
                       </div>
                     ))}
                     {activeEnc?.intake?.transcript && lines === 0 && (
-                      <div className="rounded-2xl bg-teal-50 p-4 text-sm text-teal-950">{activeEnc.intake.transcript}</div>
+                      <div className="rounded-xl bg-teal-50 p-4 text-sm text-teal-950 ring-1 ring-teal-100">{activeEnc.intake.transcript}</div>
                     )}
                   </>
                 )}
               </div>
-            </Panel>
+            </Card>
 
-            <div className="space-y-6">
-              <Panel className="p-6">
-                <PanelTitle aside={<Pill tone={activeEnc?.dpdp_consent?.granted ? 'ok' : 'teal'}>{activeEnc?.dpdp_consent?.granted ? 'On doctor screen' : 'Updating live'}</Pill>}>
-                  Live triage card
-                </PanelTitle>
+            <div className="space-y-5">
+              <Card className="p-6">
+                <CardHeader
+                  title="Patient Triage Summary"
+                  subtitle="Structured fields synced automatically to the consultation room"
+                  right={<Pill tone={activeEnc?.dpdp_consent?.granted ? 'ok' : 'amber'}>{activeEnc?.dpdp_consent?.granted ? 'Synced' : 'Pending Check-in'}</Pill>}
+                />
                 <dl className="space-y-2.5">
                   {[
-                    { label: 'DPDP consent', value: activeEnc?.dpdp_consent?.granted ? activeEnc.dpdp_consent.mode : 'Pending', filled: Boolean(activeEnc?.dpdp_consent?.granted) || lines >= 2 },
-                    { label: 'Chief complaint', value: activeEnc?.intake?.chief_complaint || intakeFields[1].value, filled: Boolean(activeEnc?.intake?.chief_complaint) || lines >= 4 },
+                    { label: 'DPDP Consent', value: activeEnc?.dpdp_consent?.granted ? activeEnc.dpdp_consent.mode : 'Pending', filled: Boolean(activeEnc?.dpdp_consent?.granted) || lines >= 2 },
+                    { label: 'Chief Complaint', value: activeEnc?.intake?.chief_complaint || intakeFields[1].value, filled: Boolean(activeEnc?.intake?.chief_complaint) || lines >= 4 },
                     { label: 'Duration', value: activeEnc?.intake?.duration || '4 days', filled: Boolean(activeEnc?.intake?.duration) || lines >= 4 },
                     { label: 'Allergies', value: activeEnc?.intake?.allergies || 'None reported', filled: Boolean(activeEnc?.intake?.allergies) || lines >= 6 },
                   ].map((f) => (
-                    <div key={f.label} className={cx('flex items-center gap-3 rounded-2xl px-4 py-3 transition-all duration-500', f.filled ? 'bg-teal-50' : 'bg-white ring-1 ring-teal-100')}>
-                      <span className={cx('grid size-7 shrink-0 place-items-center rounded-full transition-colors', f.filled ? 'bg-ok text-white' : 'bg-teal-50 text-teal-200')}>
+                    <div
+                      key={f.label}
+                      className={cx(
+                        'flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm',
+                        f.filled ? 'bg-teal-50/70 ring-1 ring-teal-100' : 'bg-white ring-1 ring-slate-200',
+                      )}
+                    >
+                      <span className={cx('grid size-6 shrink-0 place-items-center rounded-full', f.filled ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-400')}>
                         <Icon name="check" className="size-3.5" strokeWidth={3} />
                       </span>
-                      <dt className="w-32 shrink-0 text-sm font-medium text-muted">{f.label}</dt>
-                      <dd className={cx('transition-colors duration-500', f.filled ? 'font-semibold text-teal-950' : 'animate-pulse text-sm italic text-muted/70')}>
-                        {f.filled ? f.value : 'Waiting for patient…'}
+                      <dt className="w-28 shrink-0 text-xs font-medium text-muted">{f.label}</dt>
+                      <dd className={cx('min-w-0 flex-1', f.filled ? 'font-semibold text-teal-950' : 'italic text-muted')}>
+                        {f.filled ? f.value : 'Waiting for check-in…'}
                       </dd>
                     </div>
                   ))}
                 </dl>
-              </Panel>
-              <div className="flex items-start gap-3 rounded-[22px] bg-pearl p-5 ring-1 ring-lavender">
-                <Icon name="eye" className="mt-0.5 size-5 text-[#4f43a3]" />
-                <p className="text-[15px] leading-relaxed text-teal-950">
-                  Phone and Aadhaar-like numbers spoken by the patient are stored as <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[13px]">[PHONE_REDACTED]</span> before any clinical inference.
-                </p>
+              </Card>
+
+              <div className="flex items-start gap-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 text-xs leading-relaxed text-teal-950">
+                <Icon name="eye" className="mt-0.5 size-4 shrink-0 text-indigo-600" />
+                <span>
+                  <strong>DPDP Redaction Active:</strong> Phone and Aadhaar numbers are masked as <code className="rounded bg-white px-1 py-0.5">[PHONE_REDACTED]</code> before LLM clinical structuring.
+                </span>
               </div>
+
               <Button size="lg" className="w-full" onClick={() => goto(1)}>
-                Send patient to doctor room <Icon name="arrow" className="size-4" />
+                Proceed to Doctor Scribe <Icon name="arrow" className="size-4" />
               </Button>
             </div>
           </div>
@@ -771,48 +857,49 @@ export default function Workspace() {
 
         {step === 1 && (
           <div className="grid gap-6 xl:grid-cols-2">
-            <div className="space-y-6">
-              <Panel className="p-6">
-                <PanelTitle aside={<Pill tone="white">From kiosk</Pill>}>Pre-visit intake</PanelTitle>
-                <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-5">
+              <Card className="p-6">
+                <CardHeader title="Intake Snapshot" subtitle="Pre-visit kiosk triage handed off to clinician" right={<Pill tone="teal">Verified</Pill>} />
+                <div className="grid grid-cols-2 gap-4 text-sm">
                   <div>
-                    <div className="text-sm text-muted">DPDP consent</div>
-                    <div className="font-semibold text-teal-950">{activeEnc?.dpdp_consent?.granted ? 'Verified' : 'Pending'}</div>
+                    <div className="text-xs text-muted">DPDP Consent</div>
+                    <div className="mt-0.5 font-semibold text-teal-950">{activeEnc?.dpdp_consent?.granted ? 'Verified' : 'Pending'}</div>
                   </div>
                   <div>
-                    <div className="text-sm text-muted">Chief complaint</div>
-                    <div className="font-semibold text-teal-950">{activeEnc?.intake?.chief_complaint || '—'}</div>
+                    <div className="text-xs text-muted">Chief Complaint</div>
+                    <div className="mt-0.5 font-semibold text-teal-950">{activeEnc?.intake?.chief_complaint || '—'}</div>
                   </div>
                   <div>
-                    <div className="text-sm text-muted">Duration</div>
-                    <div className="font-semibold text-teal-950">{activeEnc?.intake?.duration || '—'}</div>
+                    <div className="text-xs text-muted">Duration</div>
+                    <div className="mt-0.5 font-semibold text-teal-950">{activeEnc?.intake?.duration || '—'}</div>
                   </div>
                   <div>
-                    <div className="text-sm text-muted">Allergies</div>
-                    <div className="font-semibold text-teal-950">{activeEnc?.intake?.allergies || 'None reported'}</div>
+                    <div className="text-xs text-muted">Allergies</div>
+                    <div className="mt-0.5 font-semibold text-teal-950">{activeEnc?.intake?.allergies || 'None reported'}</div>
                   </div>
                 </div>
-              </Panel>
-              <Panel className="p-6">
-                <PanelTitle
-                  aside={
+              </Card>
+
+              <Card className="p-6">
+                <CardHeader
+                  title="Clinician Dictation"
+                  subtitle="Speak or type findings, vitals, and treatment plan"
+                  right={
                     (dictating || liveCallState === 'live') && (
-                      <span className="flex items-center gap-2 text-sm font-semibold text-white">
-                        <WaveBars n={6} /> Recording
+                      <span className="flex items-center gap-2 text-xs font-semibold text-teal-700">
+                        <WaveBars n={5} /> Recording
                       </span>
                     )
                   }
-                >
-                  Clinician dictation
-                </PanelTitle>
+                />
                 <textarea
                   value={dictation}
                   onChange={(e) => setDictation(e.target.value)}
                   rows={7}
-                  placeholder="Dictate clinical findings, vitals, investigations and the cashless care plan…"
-                  className="w-full resize-none rounded-2xl bg-teal-50 p-4 leading-relaxed text-teal-950 outline-none ring-1 ring-teal-100 placeholder:text-muted/70 focus:bg-white focus:ring-2 focus:ring-teal-500"
+                  placeholder="Dictate clinical findings, vitals, investigations, and management plan…"
+                  className="w-full resize-none rounded-xl border border-teal-200 bg-[#f9fcfc] p-4 text-sm leading-relaxed text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
                 />
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   <Button
                     variant={liveCallState === 'live' ? 'primary' : 'outline'}
                     size="sm"
@@ -820,54 +907,62 @@ export default function Workspace() {
                     onClick={() => (liveCallState === 'live' ? stopLiveHeyKoalaCall() : startLiveHeyKoalaCall('doctor_scribe'))}
                   >
                     <Icon name="phone" className="size-4" />
-                    {liveCallState === 'live' ? 'End voice call' : liveCallState === 'connecting' ? 'Connecting…' : 'Start voice call'}
+                    {liveCallState === 'live' ? 'End voice call' : liveCallState === 'connecting' ? 'Connecting…' : 'Hey Koala Voice Scribe'}
                   </Button>
                   <Button variant={dictating ? 'primary' : 'outline'} size="sm" onClick={toggleDictate}>
-                    <Icon name="mic" className="size-4" /> {dictating ? 'Stop dictation' : 'Mic dictate'}
+                    <Icon name="mic" className="size-4" /> {dictating ? 'Stop dictation' : 'Browser mic'}
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => setDictation(SAMPLE_DICTATIONS[activeEnc?.id || 'OPD-104'] || SAMPLE_DICTATIONS['OPD-104'])}
+                    onClick={() =>
+                      setDictation(
+                        SAMPLE_DICTATIONS[activeEnc?.id || 'OPD-104'] ||
+                          `${activeEnc?.patient_name || 'Patient'} OPD visit: fever & body ache for 2 days. BP 118/76, HR 82, Temp 99.6F. Oral paracetamol 650mg SOS and hydration advised. Follow-up in 48 hours.`,
+                      )
+                    }
                   >
-                    Use sample dictation
+                    Insert sample dictation
                   </Button>
                 </div>
-                <Button size="lg" className="mt-5 w-full" onClick={generateSoap} disabled={soapState === 'loading'}>
-                  {soapState === 'loading' ? 'Running AWS Bedrock audit…' : 'Generate SOAP & run pre-auth audit'}
+                <Button size="lg" className="mt-4 w-full" onClick={generateSoap} disabled={soapState === 'loading'}>
+                  {soapState === 'loading'
+                    ? 'Generating ABDM SOAP note…'
+                    : selfPay
+                    ? 'Generate SOAP Note'
+                    : 'Generate SOAP & Run TPA Audit'}
                 </Button>
-              </Panel>
+              </Card>
             </div>
 
-            <Panel className="flex flex-col p-6">
-              <PanelTitle
-                aside={
-                  <Pill tone="amber">
-                    <Icon name="lock" className="size-3.5" /> {isSigned ? 'Signed & locked' : 'Rx locked until sign-off'}
+            <Card className="flex flex-col p-6">
+              <CardHeader
+                title="ABDM Structured SOAP Note"
+                subtitle="Assistive clinical record on AWS Bedrock · requires physician approval"
+                right={
+                  <Pill tone={isSigned ? 'ok' : 'amber'}>
+                    <Icon name="lock" className="size-3.5" /> {isSigned ? 'Signed & Locked' : 'Draft · Unsigned'}
                   </Pill>
                 }
-              >
-                ABDM SOAP note
-              </PanelTitle>
+              />
+
               {soapState === 'idle' && (
-                <div className="grid flex-1 place-items-center rounded-2xl bg-teal-50 p-10 text-center text-muted">
-                  <div>
-                    <PlusMark className="mx-auto size-14 animate-float" />
-                    <p className="mt-4">Waiting for clinical dictation…</p>
-                  </div>
+                <div className="grid flex-1 place-items-center rounded-xl border border-dashed border-teal-200 bg-[#f9fcfc] p-10 text-center text-sm text-muted">
+                  Enter or dictate consultation notes on the left, then click Generate SOAP Note.
                 </div>
               )}
+
               {soapState === 'loading' && (
                 <div className="space-y-3">
                   {[0, 1, 2, 3].map((i) => (
-                    <div key={i} className="animate-pulse rounded-2xl bg-teal-50 p-4">
-                      <div className="h-3 w-24 rounded-full bg-teal-100" />
-                      <div className="mt-3 h-2.5 w-full rounded-full bg-teal-100/70" />
-                      <div className="mt-2 h-2.5 w-2/3 rounded-full bg-teal-100/70" />
+                    <div key={i} className="animate-pulse rounded-xl bg-teal-50 p-4">
+                      <div className="h-3 w-24 rounded-full bg-teal-200" />
+                      <div className="mt-3 h-2.5 w-full rounded-full bg-teal-100" />
                     </div>
                   ))}
                 </div>
               )}
+
               {soapState === 'done' && activeEnc && (
                 <>
                   <div className="space-y-2.5">
@@ -875,199 +970,262 @@ export default function Workspace() {
                       [
                         ['S', 'Subjective', activeEnc.soap?.subjective, '#F2B33D'],
                         ['O', 'Objective', activeEnc.soap?.objective, '#2BB3BA'],
-                        ['A', 'Assessment · assistive', activeEnc.soap?.assessment, '#9C8FE3'],
+                        ['A', 'Assessment · assistive', activeEnc.soap?.assessment, '#7c6fd6'],
                         ['P', 'Plan', activeEnc.soap?.plan, '#13A27D'],
                       ] as const
-                    ).map(([k, label, text, c], i) => (
-                      <div key={k} className="flex animate-rise gap-3 rounded-2xl bg-teal-50/70 p-4" style={{ animationDelay: `${i * 0.08}s` }}>
-                        <span className="grid size-9 shrink-0 place-items-center rounded-xl font-bold text-white" style={{ background: c }}>
+                    ).map(([k, label, text, c]) => (
+                      <div key={k} className="flex gap-3 rounded-xl border border-teal-100 bg-[#f9fcfc] p-3.5">
+                        <span className="grid size-8 shrink-0 place-items-center rounded-lg text-xs font-bold text-white" style={{ background: c }}>
                           {k}
                         </span>
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
-                          <p className="mt-0.5 leading-relaxed text-teal-950">{text || '—'}</p>
+                          <p className="mt-0.5 text-sm leading-relaxed text-teal-950">{text || '—'}</p>
                           {k === 'O' && missingItems.length > 0 && (
                             <Pill tone="alert" className="mt-2">
-                              Unstated proofs flagged, never inferred
+                              Unstated proofs flagged, never fabricated
                             </Pill>
                           )}
                         </div>
                       </div>
                     ))}
                   </div>
-                  <div className="mt-4 flex flex-wrap gap-2">
+
+                  <div className="mt-4 flex flex-wrap gap-1.5">
                     {(activeEnc.icd_codes || []).map((c, idx) => (
                       <Pill key={idx} tone="lav">
                         <span className="font-mono">{c.code}</span> {c.description}
                       </Pill>
                     ))}
                   </div>
-                  <div className={cx('mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
+
+                  <div className={cx('mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl p-4', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
                     <div>
-                      <div className="text-lg font-semibold text-teal-950">{readiness}% ready for TPA</div>
-                      <div className="text-sm text-muted">
-                        {missingItems.length} proof{missingItems.length === 1 ? '' : 's'} missing · {inr(activeEnc.tpa_audit?.estimated_deduction_at_risk_inr || 0)} at risk
-                      </div>
+                      {selfPay ? (
+                        <>
+                          <div className="text-sm font-semibold text-teal-950">Self-Pay OPD Visit · Ready for Sign-off</div>
+                          <div className="text-xs text-muted">No TPA pre-auth required · Est. settlement {inr(activeEnc.estimated_bill_inr)}</div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-sm font-semibold text-teal-950">{readiness}% ready for {activeEnc.insurer}</div>
+                          <div className="text-xs text-muted">
+                            {missingItems.length} proof{missingItems.length === 1 ? '' : 's'} missing · {inr(activeEnc.tpa_audit?.estimated_deduction_at_risk_inr || 0)} at risk
+                          </div>
+                        </>
+                      )}
                     </div>
                     <Button size="sm" onClick={() => goto(2)}>
-                      Fix on TPA desk <Icon name="arrow" className="size-4" />
+                      {selfPay ? 'Go to Billing & Sign-off' : 'Open TPA Pre-Auth Desk'} <Icon name="arrow" className="size-4" />
                     </Button>
                   </div>
                 </>
               )}
-            </Panel>
+            </Card>
           </div>
         )}
 
         {step === 2 && activeEnc && (
           <div className="space-y-6">
-            <div className="grid gap-6 xl:grid-cols-[340px_1fr]">
-              <div className="space-y-6">
-                <Panel className="flex flex-col items-center p-7">
-                  <ReadinessRing value={readiness} size={200} label={readiness >= 85 ? 'Ready for TPA' : 'Claim readiness'} />
-                  <div className="mt-2 text-sm text-muted">Denial risk {100 - readiness}%</div>
-                  <div className={cx('mt-5 w-full rounded-2xl p-4 text-center transition-colors duration-500', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                      {missingItems.length ? 'Est. claim value at risk' : 'Claim value protected'}
+            <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
+              {/* Left Summary Column */}
+              <div className="space-y-5">
+                {selfPay ? (
+                  <Card className="p-6">
+                    <CardHeader title="Payment & Billing Mode" subtitle="Direct cash / UPI OPD visit" right={<Pill tone="ok">No Insurer</Pill>} />
+                    <div className="rounded-xl bg-teal-50 p-4 text-center ring-1 ring-teal-100">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Estimated OPD Bill</div>
+                      <div className="mt-1 text-3xl font-bold text-teal-900">{inr(activeEnc.estimated_bill_inr)}</div>
+                      <div className="mt-1 text-xs text-emerald-700 font-medium">₹0 Insurer Denial Risk</div>
                     </div>
-                    <div className={cx('mt-1 text-3xl font-bold', missingItems.length ? 'text-[#b9402f]' : 'text-[#0c7a5d]')}>
-                      {inr(missingItems.length ? activeEnc.tpa_audit?.estimated_deduction_at_risk_inr : activeEnc.estimated_bill_inr)}
+                    <p className="mt-4 text-xs leading-relaxed text-muted">
+                      Self-pay patient — insurance TPA pre-auth rules are automatically bypassed. Only clinician approval is required before printing the OPD summary.
+                    </p>
+                  </Card>
+                ) : (
+                  <Card className="flex flex-col items-center p-6">
+                    <ReadinessRing value={readiness} size={180} label={readiness >= 85 ? 'Ready for TPA' : 'Claim readiness'} />
+                    <div className="mt-2 text-xs font-medium text-muted">Denial risk: {100 - readiness}%</div>
+                    <div className={cx('mt-4 w-full rounded-xl p-4 text-center', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                        {missingItems.length ? 'Est. claim value at risk' : 'Claim value protected'}
+                      </div>
+                      <div className={cx('mt-1 text-2xl font-bold', missingItems.length ? 'text-[#b9402f]' : 'text-[#0c7a5d]')}>
+                        {inr(missingItems.length ? activeEnc.tpa_audit?.estimated_deduction_at_risk_inr : activeEnc.estimated_bill_inr)}
+                      </div>
                     </div>
-                  </div>
-                </Panel>
-                <Panel className="flex items-center gap-3 p-5">
-                  <span className="grid size-11 place-items-center rounded-full bg-teal-50 text-teal-700">
+                  </Card>
+                )}
+
+                <Card className="flex items-center gap-3 p-4">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700">
                     <Icon name="user" />
                   </span>
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Attending physician</div>
-                    <div className="font-semibold text-teal-950">{activeEnc.guardrails?.signed_by || activeClinic.attending_doctor}</div>
-                    <div className="text-sm text-muted">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">Attending Physician</div>
+                    <div className="truncate text-sm font-semibold text-teal-950">{activeEnc.guardrails?.signed_by || activeClinic.attending_doctor}</div>
+                    <div className="truncate text-xs text-muted">
                       {activeClinic.name} · {activeClinic.city}
                     </div>
                   </div>
-                </Panel>
+                </Card>
               </div>
 
-              <div className="space-y-6">
-                <Panel className="p-6">
-                  <PanelTitle aside={auditing ? <Pill>Re-auditing on Bedrock…</Pill> : missingItems.length ? <Pill tone="alert">{missingItems.length} missing</Pill> : <Pill tone="ok">All proofs on file</Pill>}>
-                    {activeEnc.insurer} pre-auth checklist
-                  </PanelTitle>
-                  <ul className="space-y-2">
-                    {checkedItems.map((item, idx) => (
-                      <li key={`ok-${idx}`} className="flex items-center gap-3 rounded-2xl bg-teal-50/70 px-4 py-3">
-                        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-ok text-white">
-                          <Icon name="check" className="size-4" strokeWidth={3} />
-                        </span>
-                        <div className="min-w-0 flex-1 text-sm font-semibold text-teal-950">{item}</div>
-                      </li>
-                    ))}
-                    {missingItems.map((item, idx) => (
-                      <li key={`miss-${idx}`} className="flex items-center gap-3 rounded-2xl bg-alert-soft px-4 py-3">
-                        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-alert text-white">
-                          <Icon name="x" className="size-4" strokeWidth={3} />
-                        </span>
-                        <div className="min-w-0 flex-1 text-sm font-semibold text-teal-950">{item}</div>
-                      </li>
-                    ))}
-                  </ul>
-                </Panel>
+              {/* Right Action Column */}
+              <div className="space-y-5">
+                {!selfPay ? (
+                  <Card className="p-6">
+                    <CardHeader
+                      title={`${activeEnc.insurer} Pre-Auth Checklist`}
+                      subtitle={activeEnc.tpa_audit?.rule_reference || 'IRDAI Cashless Documentation Audit'}
+                      right={auditing ? <Pill>Re-auditing on Bedrock…</Pill> : missingItems.length ? <Pill tone="alert">{missingItems.length} missing</Pill> : <Pill tone="ok">All proofs on file</Pill>}
+                    />
+                    <ul className="space-y-2">
+                      {checkedItems.map((item, idx) => (
+                        <li key={`ok-${idx}`} className="flex items-center gap-3 rounded-xl bg-teal-50/70 px-4 py-2.5 text-sm">
+                          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-600 text-white">
+                            <Icon name="check" className="size-3.5" strokeWidth={3} />
+                          </span>
+                          <span className="font-medium text-teal-950">{item}</span>
+                        </li>
+                      ))}
+                      {missingItems.map((item, idx) => (
+                        <li key={`miss-${idx}`} className="flex items-center gap-3 rounded-xl bg-alert-soft px-4 py-2.5 text-sm">
+                          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-alert text-white">
+                            <Icon name="x" className="size-3.5" strokeWidth={3} />
+                          </span>
+                          <span className="font-medium text-teal-950">{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </Card>
+                ) : (
+                  <Card className="p-6">
+                    <CardHeader
+                      title="Direct OPD Billing & Clinical Sign-off"
+                      subtitle="No insurer or TPA policy attached to this encounter"
+                      right={<Pill tone="ok">Self-Pay Ready</Pill>}
+                    />
+                    <ul className="space-y-2">
+                      {(checkedItems.length
+                        ? checkedItems
+                        : ['No insurer pre-auth required (Self-Pay / Cash visit)', 'ABDM SOAP clinical note & itemized OPD settlement ready']
+                      ).map((item, idx) => (
+                        <li key={idx} className="flex items-center gap-3 rounded-xl bg-teal-50/70 px-4 py-2.5 text-sm">
+                          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-600 text-white">
+                            <Icon name="check" className="size-3.5" strokeWidth={3} />
+                          </span>
+                          <span className="font-medium text-teal-950">{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </Card>
+                )}
 
                 {!isSigned ? (
-                  <Panel className="p-6">
-                    <PanelTitle>Clinical proof addendum</PanelTitle>
-                    <p className="text-sm text-muted">Type or speak the missing proof. AWS Bedrock re-audits automatically and logs a Zespan trace.</p>
-                    <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-                      <input
-                        value={addendum}
-                        onChange={(e) => setAddendum(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && verifyAddendum()}
-                        placeholder="e.g. BP 102/70, HR 98, Temp 101.6F, NS1 positive & formal CBC attached"
-                        className="h-12 flex-1 rounded-full bg-teal-50 px-5 text-teal-950 outline-none ring-1 ring-teal-100 focus:bg-white focus:ring-2 focus:ring-teal-500"
-                      />
-                      <Button variant="outline" onClick={verifyAddendum} disabled={!addendum.trim() || auditing}>
-                        {auditing ? 'Auditing…' : 'Verify addendum'}
-                      </Button>
-                    </div>
-                    {addenda.length > 0 && (
-                      <ul className="mt-4 space-y-1.5 text-sm">
-                        {addenda.map((a, i) => (
-                          <li key={i} className="flex items-center gap-2 text-muted">
-                            <Icon name="doc" className="size-4 text-teal-700" /> {a}
-                          </li>
-                        ))}
-                      </ul>
+                  <Card className="p-6">
+                    <CardHeader
+                      title={selfPay ? 'Physician Clinical Sign-off' : 'Add Missing Proof & Sign Off'}
+                      subtitle={
+                        selfPay
+                          ? 'Review the structured note and approve for OPD settlement'
+                          : 'Enter or speak missing clinical proofs; Bedrock re-audits and Zespan records approval'
+                      }
+                    />
+                    {!selfPay && (
+                      <>
+                        <div className="flex flex-col gap-3 sm:flex-row">
+                          <input
+                            value={addendum}
+                            onChange={(e) => setAddendum(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && verifyAddendum()}
+                            placeholder="e.g. BP 102/70, HR 98, Temp 101.6F, NS1 positive & formal CBC attached"
+                            className="h-11 flex-1 rounded-xl border border-teal-200 bg-[#f9fcfc] px-4 text-sm text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
+                          />
+                          <Button variant="outline" onClick={verifyAddendum} disabled={!addendum.trim() || auditing}>
+                            {auditing ? 'Auditing…' : 'Verify addendum'}
+                          </Button>
+                        </div>
+                        {addenda.length > 0 && (
+                          <ul className="mt-3 space-y-1 text-xs text-muted">
+                            {addenda.map((a, i) => (
+                              <li key={i} className="flex items-center gap-2">
+                                <Icon name="doc" className="size-3.5 text-teal-700" /> {a}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
                     )}
+
                     {staffRole !== 'doctor' && (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-alert-soft px-4 py-3 text-sm text-teal-950">
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-alert-soft px-4 py-3 text-xs text-teal-950">
                         <div className="flex items-center gap-2 font-semibold">
                           <Icon name="lock" className="size-4 text-alert" />
-                          <span>Doctor sign-off required — currently signed in as {staffRole}.</span>
+                          <span>Doctor sign-off required — currently viewing as {staffRole}.</span>
                         </div>
                         <button
                           type="button"
                           onClick={() => setStaffRole('doctor')}
-                          className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-teal-900 ring-1 ring-teal-200 hover:bg-teal-50"
+                          className="rounded-lg bg-white px-3 py-1.5 font-semibold text-teal-900 ring-1 ring-teal-200 hover:bg-teal-50"
                         >
                           Switch to Attending Doctor
                         </button>
                       </div>
                     )}
-                    <div className="mt-5 flex flex-wrap gap-3 border-t border-teal-100 pt-5">
-                      {missingItems.length > 0 && (
+
+                    <div className={cx('flex flex-wrap gap-3', !selfPay && 'mt-5 border-t border-teal-100 pt-4')}>
+                      {!selfPay && missingItems.length > 0 && (
                         <Button onClick={applyMacro} disabled={auditing}>
                           <Icon name="spark" className="size-4" /> Auto-fill missing vitals &amp; lab report
                         </Button>
                       )}
                       <Button
-                        variant={missingItems.length ? 'outline' : 'primary'}
-                        disabled={missingItems.length > 0 || auditing || signing || staffRole !== 'doctor'}
+                        variant={!selfPay && missingItems.length ? 'outline' : 'primary'}
+                        disabled={(!selfPay && missingItems.length > 0) || auditing || signing || staffRole !== 'doctor'}
                         onClick={handleSignOff}
                       >
-                        <Icon name="check" className="size-4" /> {signing ? 'Signing…' : 'Sign & clear claim'}
+                        <Icon name="check" className="size-4" />{' '}
+                        {signing ? 'Signing…' : selfPay ? 'Approve & generate OPD receipt' : 'Sign & clear claim'}
                       </Button>
                     </div>
-                  </Panel>
+                  </Card>
                 ) : (
-                  <div className="relative animate-rise overflow-hidden rounded-[26px] bg-teal-banner p-7 text-white shadow-soft">
-                    <Rings className="absolute -right-20 -top-24 size-[360px]" />
-                    <div className="relative">
-                      <Pill tone="white">
-                        <Icon name="lock" className="size-3.5" /> Signed &amp; locked
-                      </Pill>
-                      <h2 className="mt-4 font-display text-[34px] leading-none">Pre-auth packet ready</h2>
-                      <p className="mt-2 text-teal-50/90">
-                        Cashless pre-auth &amp; DPDP audit packet · signed by {activeEnc.guardrails?.signed_by || 'Attending Physician'} ·{' '}
-                        {new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
-                      </p>
-                      <div className="mt-5 grid gap-2.5 sm:grid-cols-3">
-                        {['DPDP consent trail', 'SOAP note + ICD-10', 'Verified clinical proofs'].map((t) => (
-                          <div key={t} className="glass flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold">
-                            <Icon name="check" className="size-4" strokeWidth={3} /> {t}
-                          </div>
-                        ))}
+                  <Card className="border-emerald-200 bg-emerald-50/40 p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <Pill tone="ok">
+                          <Icon name="lock" className="size-3.5" /> Signed &amp; Locked
+                        </Pill>
+                        <h3 className="mt-2.5 text-xl font-bold text-teal-950">
+                          {selfPay ? 'OPD Consultation & Receipt Ready' : 'Cashless Pre-Auth Packet Ready'}
+                        </h3>
+                        <p className="mt-1 text-xs text-muted">
+                          Approved by {activeEnc.guardrails?.signed_by || activeClinic.attending_doctor} ·{' '}
+                          {new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                        </p>
                       </div>
-                      <div className="no-print mt-6 flex flex-wrap gap-3">
-                        <Button variant="white" onClick={() => window.print()}>
-                          <Icon name="printer" className="size-4" /> Print packet
+                      <div className="no-print flex flex-wrap gap-2">
+                        <Button variant="outline" size="sm" onClick={() => window.print()}>
+                          <Icon name="printer" className="size-4" /> Print Packet
                         </Button>
-                        <Button variant="glass" onClick={downloadFhir}>
-                          <Icon name="doc" className="size-4" /> Download FHIR R4 bundle
+                        <Button size="sm" onClick={downloadFhir}>
+                          <Icon name="doc" className="size-4" /> Export FHIR R4
                         </Button>
                       </div>
                     </div>
-                  </div>
+                  </Card>
                 )}
 
-                {/* Compact Live Zespan & DPDP Telemetry Feed */}
-                <Panel className="p-6 no-print">
-                  <PanelTitle aside={<Pill tone="white">{traces.length} events</Pill>}>
-                    Safety, Privacy &amp; Audit Log
-                  </PanelTitle>
+                <Card className="p-6 no-print">
+                  <CardHeader
+                    title="Safety, RBAC & Audit Log"
+                    subtitle="Live PostgreSQL + Zespan + Bedrock trace history for this clinic"
+                    right={<Pill tone="teal">{traces.length} events</Pill>}
+                  />
                   <div className="max-h-56 space-y-2 overflow-y-auto">
                     {traces.slice(0, 8).map((t) => (
-                      <div key={t.id} className="flex items-start justify-between gap-3 rounded-2xl bg-teal-50/70 px-4 py-2.5 text-xs">
+                      <div key={t.id} className="flex items-start justify-between gap-3 rounded-xl bg-[#f8fbfb] px-3.5 py-2.5 text-xs ring-1 ring-teal-100">
                         <div>
                           <div className="font-semibold text-teal-950">
                             <span className="mr-2 rounded bg-teal-800 px-1.5 py-0.5 font-mono text-[10px] text-white">{t.category}</span>
@@ -1079,7 +1237,7 @@ export default function Workspace() {
                       </div>
                     ))}
                   </div>
-                </Panel>
+                </Card>
               </div>
             </div>
           </div>
@@ -1087,7 +1245,7 @@ export default function Workspace() {
       </main>
 
       {notice && (
-        <div className="no-print fixed bottom-6 left-1/2 z-50 w-[min(92vw,520px)] -translate-x-1/2 animate-rise rounded-2xl bg-teal-950 px-5 py-4 text-sm text-white shadow-soft md:left-[calc(50%+136px)]" role="status">
+        <div className="no-print fixed bottom-6 left-1/2 z-50 w-[min(92vw,500px)] -translate-x-1/2 rounded-xl bg-teal-950 px-4 py-3 text-sm font-medium text-white shadow-lg md:left-[calc(50%+134px)]" role="status">
           {notice}
         </div>
       )}
@@ -1142,9 +1300,15 @@ function NewPatientModal({
   const [name, setName] = useState('')
   const [ageSex, setAgeSex] = useState('48M')
   const [city, setCity] = useState(defaultCity || 'Mangaluru')
-  const [insurer, setInsurer] = useState('Star Health')
-  const [bill, setBill] = useState(45000)
+  const [insurer, setInsurer] = useState('Self-Pay (Cash)')
+  const [bill, setBill] = useState(1500)
   const [saving, setSaving] = useState(false)
+
+  const handleInsurerChange = (next: string) => {
+    setInsurer(next)
+    if (isSelfPayInsurer(next) && bill === 45000) setBill(1500)
+    else if (!isSelfPayInsurer(next) && bill === 1500) setBill(45000)
+  }
 
   const submit = async () => {
     if (!name.trim()) return
@@ -1168,49 +1332,50 @@ function NewPatientModal({
     }
   }
 
-  const field = 'mt-1.5 h-11 w-full rounded-2xl bg-teal-50 px-4 text-sm text-teal-950 outline-none ring-1 ring-teal-100 focus:bg-white focus:ring-2 focus:ring-teal-500'
+  const field = 'mt-1.5 h-10 w-full rounded-xl border border-teal-200 bg-[#f9fcfc] px-3.5 text-sm text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500'
   return (
     <div className="no-print fixed inset-0 z-50 grid place-items-center bg-teal-950/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div role="dialog" aria-modal="true" className="w-full max-w-md animate-rise overflow-hidden rounded-[28px] bg-white shadow-soft" onClick={(e) => e.stopPropagation()}>
-        <div className="bg-teal-banner px-7 py-5 text-white">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-100">OPD check-in</div>
-          <h2 className="mt-1 font-display text-3xl">New patient visit</h2>
+      <div role="dialog" aria-modal="true" className="w-full max-w-md overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="border-b border-teal-100 bg-teal-800 px-6 py-4 text-white">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">OPD Check-in</div>
+          <h2 className="mt-0.5 text-lg font-semibold">New patient visit</h2>
         </div>
-        <div className="space-y-3 p-7">
-          <label className="block text-sm font-semibold text-teal-950">
+        <div className="space-y-3 p-6">
+          <label className="block text-xs font-semibold text-teal-950">
             Patient name
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Suresh Bhat" className={field} />
           </label>
           <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm font-semibold text-teal-950">
+            <label className="block text-xs font-semibold text-teal-950">
               Age / Sex
               <input value={ageSex} onChange={(e) => setAgeSex(e.target.value)} className={field} />
             </label>
-            <label className="block text-sm font-semibold text-teal-950">
+            <label className="block text-xs font-semibold text-teal-950">
               City
               <input value={city} onChange={(e) => setCity(e.target.value)} className={field} />
             </label>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm font-semibold text-teal-950">
-              Insurer / TPA
-              <select value={insurer} onChange={(e) => setInsurer(e.target.value)} className={field}>
-                <option>Star Health</option>
-                <option>HDFC Ergo</option>
-                <option>New India Assurance</option>
-                <option>ICICI Lombard</option>
+            <label className="block text-xs font-semibold text-teal-950">
+              Payment / Insurer
+              <select value={insurer} onChange={(e) => handleInsurerChange(e.target.value)} className={field}>
+                <option value="Self-Pay (Cash)">Self-Pay (Cash)</option>
+                <option value="Star Health">Star Health (TPA)</option>
+                <option value="HDFC Ergo">HDFC Ergo (TPA)</option>
+                <option value="New India Assurance">New India Assurance</option>
+                <option value="ICICI Lombard">ICICI Lombard</option>
               </select>
             </label>
-            <label className="block text-sm font-semibold text-teal-950">
+            <label className="block text-xs font-semibold text-teal-950">
               Est. Bill (INR)
-              <input type="number" value={bill} onChange={(e) => setBill(Number(e.target.value) || 35000)} className={field} />
+              <input type="number" value={bill} onChange={(e) => setBill(Number(e.target.value) || 0)} className={field} />
             </label>
           </div>
-          <div className="mt-5 flex justify-end gap-2 pt-2">
-            <Button variant="ghost" onClick={onClose}>
+          <div className="mt-4 flex justify-end gap-2 border-t border-teal-100 pt-4">
+            <Button variant="ghost" size="sm" onClick={onClose}>
               Cancel
             </Button>
-            <Button disabled={!name.trim() || saving} onClick={submit}>
+            <Button size="sm" disabled={!name.trim() || saving} onClick={submit}>
               {saving ? 'Adding…' : 'Check in patient'}
             </Button>
           </div>
@@ -1251,25 +1416,25 @@ function NewClinicModal({
     }
   }
 
-  const field = 'mt-1.5 h-11 w-full rounded-2xl bg-teal-50 px-4 text-sm text-teal-950 outline-none ring-1 ring-teal-100 focus:bg-white focus:ring-2 focus:ring-teal-500'
+  const field = 'mt-1.5 h-10 w-full rounded-xl border border-teal-200 bg-[#f9fcfc] px-3.5 text-sm text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500'
   return (
     <div className="no-print fixed inset-0 z-50 grid place-items-center bg-teal-950/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div role="dialog" aria-modal="true" className="w-full max-w-md animate-rise overflow-hidden rounded-[28px] bg-white shadow-soft" onClick={(e) => e.stopPropagation()}>
-        <div className="bg-teal-banner px-7 py-5 text-white">
-          <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-100">Multi-tenant onboarding</div>
-          <h2 className="mt-1 font-display text-3xl">New clinic workspace</h2>
+      <div role="dialog" aria-modal="true" className="w-full max-w-md overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="border-b border-teal-100 bg-teal-800 px-6 py-4 text-white">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">Multi-tenant Onboarding</div>
+          <h2 className="mt-0.5 text-lg font-semibold">New clinic workspace</h2>
         </div>
-        <div className="space-y-3 p-7">
-          <label className="block text-sm font-semibold text-teal-950">
+        <div className="space-y-3 p-6">
+          <label className="block text-xs font-semibold text-teal-950">
             Hospital / Clinic name
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Father Muller OPD" className={field} />
           </label>
           <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm font-semibold text-teal-950">
+            <label className="block text-xs font-semibold text-teal-950">
               City
               <input value={city} onChange={(e) => setCity(e.target.value)} className={field} />
             </label>
-            <label className="block text-sm font-semibold text-teal-950">
+            <label className="block text-xs font-semibold text-teal-950">
               Primary language
               <select value={lang} onChange={(e) => setLang(e.target.value)} className={field}>
                 <option>Kannada</option>
@@ -1280,19 +1445,19 @@ function NewClinicModal({
               </select>
             </label>
           </div>
-          <label className="block text-sm font-semibold text-teal-950">
+          <label className="block text-xs font-semibold text-teal-950">
             Attending doctor
             <input value={doctor} onChange={(e) => setDoctor(e.target.value)} className={field} />
           </label>
-          <label className="block text-sm font-semibold text-teal-950">
+          <label className="block text-xs font-semibold text-teal-950">
             Billing / TPA officer
             <input value={billing} onChange={(e) => setBilling(e.target.value)} className={field} />
           </label>
-          <div className="mt-5 flex justify-end gap-2 pt-2">
-            <Button variant="ghost" onClick={onClose}>
+          <div className="mt-4 flex justify-end gap-2 border-t border-teal-100 pt-4">
+            <Button variant="ghost" size="sm" onClick={onClose}>
               Cancel
             </Button>
-            <Button disabled={!name.trim() || saving} onClick={submit}>
+            <Button size="sm" disabled={!name.trim() || saving} onClick={submit}>
               {saving ? 'Creating…' : 'Create clinic workspace'}
             </Button>
           </div>
