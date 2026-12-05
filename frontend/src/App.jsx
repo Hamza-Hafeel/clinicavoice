@@ -4,9 +4,9 @@ import {
   AlertTriangle,
   CheckCircle2,
   Plus,
+  Settings,
   ShieldCheck,
   Stethoscope,
-  Wifi,
   X,
 } from 'lucide-react'
 import VoiceConsole from './components/VoiceConsole'
@@ -22,8 +22,9 @@ export default function App() {
   const [traces, setTraces] = useState([])
   const [health, setHealth] = useState({})
   const [toast, setToast] = useState('')
-  const [showLivekitModal, setShowLivekitModal] = useState(false)
+  const [showAdminModal, setShowAdminModal] = useState(false)
   const [livekitInput, setLivekitInput] = useState('')
+  const [adminKeyInput, setAdminKeyInput] = useState('')
   const [showNewModal, setShowNewModal] = useState(false)
   const [newPatient, setNewPatient] = useState({
     patient_name: '',
@@ -35,7 +36,7 @@ export default function App() {
 
   const notify = useCallback((msg) => {
     setToast(msg)
-    setTimeout(() => setToast((prev) => (prev === msg ? '' : prev)), 4500)
+    setTimeout(() => setToast((prev) => (prev === msg ? '' : prev)), 4200)
   }, [])
 
   const fetchAll = useCallback(async () => {
@@ -51,9 +52,7 @@ export default function App() {
         setTraces(data.traces || [])
       }
       if (healthRes.ok) {
-        const h = await healthRes.json()
-        setHealth(h)
-        if (h.livekit_url) setLivekitInput((prev) => prev || h.livekit_url)
+        setHealth(await healthRes.json())
       }
     } catch {}
   }, [])
@@ -69,16 +68,20 @@ export default function App() {
     e.preventDefault()
     const res = await fetch('/api/config/livekit', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Key': adminKeyInput,
+      },
       body: JSON.stringify({ livekit_url: livekitInput }),
     })
     const data = await res.json()
     if (!res.ok) {
-      notify(data.detail || 'Invalid LiveKit URL')
+      notify(data.detail || 'Unauthorized or invalid LiveKit URL')
       return
     }
-    setShowLivekitModal(false)
-    notify('Saved LiveKit WebRTC server URL!')
+    setShowAdminModal(false)
+    setAdminKeyInput('')
+    notify('Voice transport endpoint updated securely.')
     fetchAll()
   }
 
@@ -96,81 +99,94 @@ export default function App() {
       setNewPatient({ ...newPatient, patient_name: '' })
       await fetchAll()
       setSelectedId(created.id)
-      notify(`Added ${created.id} · ${created.patient_name}`)
+      notify(`Registered ${created.patient_name} (${created.id})`)
     }
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F8FB]">
-      {/* Toast Notification */}
+    <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-[#0F2942]">
+      {/* Subtle Toast */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-[#0F2942] text-white px-4 py-3 rounded-xl shadow-lg text-xs font-semibold border border-teal-400/40 max-w-sm">
+        <div className="fixed bottom-5 right-5 z-50 bg-[#0F2942] text-white px-4 py-3 rounded-xl shadow-xl text-xs font-semibold border border-teal-400/30 max-w-sm">
           {toast}
         </div>
       )}
 
-      {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#0F2942] text-white flex items-center justify-center shadow-sm">
-              <Stethoscope className="w-5 h-5 text-teal-300" />
+      {/* Clean Startup Product Header */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          {/* Brand Logo */}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0D9488] text-white flex items-center justify-center shadow-sm shrink-0">
+              <Stethoscope className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-[#0F2942]">
+                <span className="text-base sm:text-lg font-extrabold tracking-tight text-[#0F2942]">
                   ClinicaVoice
-                </h1>
-                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
-                  Team ForkNMerge · #18
+                </span>
+                <span className="hidden md:inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  CoastalCare OPD · Mangaluru
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500">
-                OPD Voice Triage · Ambient SOAP Scribe · TPA Pre-Auth Guardrail
-              </p>
             </div>
           </div>
 
-          {/* Live Stack Indicators + Tabs */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              AWS Bedrock
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
-              Hey Koala API
+          {/* Segmented SaaS Nav */}
+          <nav className="hidden sm:flex items-center bg-slate-100/90 p-1 rounded-xl gap-1">
+            {[
+              ['workbench', 'OPD Workbench'],
+              ['guardrails', 'Audit & Compliance'],
+              ['roi', 'Platform & Pricing'],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                  activeTab === id
+                    ? 'bg-white text-[#0F2942] shadow-xs'
+                    : 'text-slate-600 hover:text-[#0F2942]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Right Status & Settings */}
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              {health.voice_ready && health.ai_ready ? 'Clinical AI Online' : 'Connecting...'}
             </span>
             <button
               type="button"
-              onClick={() => setShowLivekitModal(true)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
-                health.livekit_url_configured
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
-              }`}
+              onClick={() => setShowAdminModal(true)}
+              className="p-2 rounded-lg text-slate-400 hover:text-[#0F2942] hover:bg-slate-100 transition"
+              title="Clinic Transport Settings"
+              aria-label="Clinic Transport Settings"
             >
-              <Wifi className="w-3 h-3" />
-              {health.livekit_url_configured ? 'LiveKit Connected' : 'Set LiveKit URL'}
+              <Settings className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Sub-nav Tabs */}
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 flex gap-1 sm:gap-2 overflow-x-auto border-t border-slate-100">
+        {/* Mobile Nav Row */}
+        <div className="sm:hidden px-4 pb-2.5 flex gap-1.5">
           {[
-            ['workbench', 'Workbench'],
-            ['guardrails', `Guardrails (${traces.length})`],
-            ['roi', 'ROI & ABDM'],
+            ['workbench', 'OPD Desk'],
+            ['guardrails', 'Compliance'],
+            ['roi', 'Pricing & ABDM'],
           ].map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition ${
+              className={`flex-1 py-1.5 rounded-lg text-xs font-bold text-center transition ${
                 activeTab === id
-                  ? 'border-teal-600 text-[#0F2942]'
-                  : 'border-transparent text-slate-500 hover:text-[#0F2942]'
+                  ? 'bg-[#0F2942] text-white'
+                  : 'bg-slate-100 text-slate-600'
               }`}
             >
               {label}
@@ -181,29 +197,37 @@ export default function App() {
 
       {/* Main Content */}
       <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 flex-1 space-y-5">
-        {/* Compact Metrics Bar */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bg-white rounded-xl border border-slate-200/90 px-4 py-3">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase">Active OPD Queue</span>
-            <div className="text-xl font-extrabold text-[#0F2942] mt-0.5">
-              {summary.total_encounters ?? encounters.length} Encounters
+        {/* Clean Hospital Operations KPI Bar */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+              Today&apos;s OPD Queue
+            </span>
+            <div className="text-xl font-extrabold text-[#0F2942] mt-1">
+              {summary.total_encounters ?? encounters.length} Patients
             </div>
           </div>
-          <div className="bg-white rounded-xl border border-slate-200/90 px-4 py-3">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase">TPA Pre-Auth Flagged</span>
-            <div className="text-xl font-extrabold text-amber-700 mt-0.5">
-              {summary.flagged_for_proof ?? 0} Pending Proof
+          <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+              Needs Pre-Auth Proof
+            </span>
+            <div className="text-xl font-extrabold text-amber-700 mt-1">
+              {summary.flagged_for_proof ?? 0} Flagged
             </div>
           </div>
-          <div className="bg-white rounded-xl border border-slate-200/90 px-4 py-3">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase">Claims Ready (&ge;85%)</span>
-            <div className="text-xl font-extrabold text-emerald-700 mt-0.5">
+          <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+              Claim-Ready Files
+            </span>
+            <div className="text-xl font-extrabold text-emerald-700 mt-1">
               {summary.claims_ready ?? 0} Verified
             </div>
           </div>
-          <div className="bg-white rounded-xl border border-slate-200/90 px-4 py-3">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase">Cashless Revenue At Risk</span>
-            <div className="text-xl font-extrabold text-rose-700 font-mono mt-0.5">
+          <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+              Cashless Value At Risk
+            </span>
+            <div className="text-xl font-extrabold text-rose-700 font-mono mt-1">
               ₹{Number(summary.at_risk_inr || 0).toLocaleString('en-IN')}
             </div>
           </div>
@@ -211,18 +235,18 @@ export default function App() {
 
         {activeTab === 'workbench' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left OPD Patient Queue */}
-            <aside className="lg:col-span-3 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 space-y-3">
+            {/* Left: OPD Queue */}
+            <aside className="lg:col-span-3 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-teal-600" /> OPD Queue
+                  <Activity className="w-3.5 h-3.5 text-teal-600" /> OPD Patient List
                 </h2>
                 <button
                   type="button"
                   onClick={() => setShowNewModal(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F2942] hover:bg-[#173a5c] text-white text-[11px] font-bold"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F2942] hover:bg-[#173a5c] text-white text-[11px] font-bold transition"
                 >
-                  <Plus className="w-3.5 h-3.5" /> Walk-In
+                  <Plus className="w-3.5 h-3.5" /> New Visit
                 </button>
               </div>
 
@@ -273,7 +297,7 @@ export default function App() {
                       <div className="text-sm font-bold text-[#0F2942] mt-1">
                         {enc.patient_name}
                       </div>
-                      <div className="text-[11px] text-slate-600 truncate">
+                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
                         {enc.insurer} · ₹{Number(enc.estimated_bill_inr || 0).toLocaleString('en-IN')}
                       </div>
                     </button>
@@ -282,18 +306,17 @@ export default function App() {
               </div>
             </aside>
 
-            {/* Center: Voice & Dictation Console */}
+            {/* Center: Voice & Ambient Scribe */}
             <section className="lg:col-span-4">
               <VoiceConsole
                 encounter={selectedEncounter}
                 health={health}
                 onRefresh={fetchAll}
-                onOpenLivekitModal={() => setShowLivekitModal(true)}
                 onToast={notify}
               />
             </section>
 
-            {/* Right: TPA Pre-Auth Guardrail + SOAP + Sign-Off */}
+            {/* Right: Cashless Pre-Auth & SOAP Summary */}
             <section className="lg:col-span-5">
               <PreAuthPanel
                 encounter={selectedEncounter}
@@ -311,54 +334,82 @@ export default function App() {
         {activeTab === 'roi' && <RoiPilotTab encounter={selectedEncounter} />}
       </main>
 
-      {/* Modal: Save LiveKit Server URL */}
-      {showLivekitModal && (
+      {/* Clean Footer */}
+      <footer className="border-t border-slate-200/80 bg-white py-3.5 px-4 sm:px-6 text-[11px] text-slate-500">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <strong className="text-[#0F2942]">ClinicaVoice</strong> · Assistive Clinical Voice &amp; Cashless Pre-Auth Copilot
+          </span>
+          <span>DPDP Act 2023 Consent Logged · ABDM / FHIR R4 Compatible · Physician Sign-Off Required</span>
+        </div>
+      </footer>
+
+      {/* Protected Admin Transport Settings Modal */}
+      {showAdminModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={saveLivekitUrl}
-            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4"
+            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-3.5"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold text-[#0F2942]">
-                Configure LiveKit WebRTC URL
+                Clinic Voice Transport Settings
               </h3>
-              <button type="button" onClick={() => setShowLivekitModal(false)}>
+              <button type="button" onClick={() => setShowAdminModal(false)}>
                 <X className="w-4 h-4 text-slate-500" />
               </button>
             </div>
             <p className="text-xs text-slate-600">
-              Hey Koala returns your room token via <span className="font-mono">/webCall</span>.
-              Ask <span className="font-semibold">#help-desk</span> on Discord for the LiveKit server{' '}
-              <span className="font-mono">wss://...livekit.cloud</span> URL and paste it below to connect live audio.
+              Admin authentication (<span className="font-mono">X-Admin-Key</span>) is required to update WebRTC transport settings.
             </p>
-            <input
-              type="text"
-              value={livekitInput}
-              onChange={(e) => setLivekitInput(e.target.value)}
-              placeholder="wss://heykoala-xxxx.livekit.cloud"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
-              required
-            />
-            <div className="flex justify-end gap-2">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1" htmlFor="lk-url">
+                WebRTC Server URL
+              </label>
+              <input
+                id="lk-url"
+                type="text"
+                value={livekitInput}
+                onChange={(e) => setLivekitInput(e.target.value)}
+                placeholder="wss://your-voice-room.livekit.cloud"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1" htmlFor="adm-key">
+                Admin Key
+              </label>
+              <input
+                id="adm-key"
+                type="password"
+                value={adminKeyInput}
+                onChange={(e) => setAdminKeyInput(e.target.value)}
+                placeholder="Enter ADMIN_SECRET from server .env"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
+                required
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setShowLivekitModal(false)}
+                onClick={() => setShowAdminModal(false)}
                 className="px-3.5 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-700"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-[#0F2942] hover:bg-[#173a5c] text-white text-xs font-bold"
               >
-                Save URL
+                Save Settings
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Modal: New Walk-In Patient */}
+      {/* New Visit Modal */}
       {showNewModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
@@ -366,13 +417,14 @@ export default function App() {
             className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-3"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-[#0F2942]">New Walk-In Encounter</h3>
+              <h3 className="text-base font-extrabold text-[#0F2942]">Register OPD Patient</h3>
               <button type="button" onClick={() => setShowNewModal(false)}>
                 <X className="w-4 h-4 text-slate-500" />
               </button>
             </div>
             <input
               type="text"
+              aria-label="Patient Full Name"
               placeholder="Patient Full Name (e.g., Suresh Bhat)"
               value={newPatient.patient_name}
               onChange={(e) => setNewPatient({ ...newPatient, patient_name: e.target.value })}
@@ -382,6 +434,7 @@ export default function App() {
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
+                aria-label="Age and Sex"
                 placeholder="Age / Sex (e.g. 50M)"
                 value={newPatient.age_sex}
                 onChange={(e) => setNewPatient({ ...newPatient, age_sex: e.target.value })}
@@ -389,6 +442,7 @@ export default function App() {
               />
               <input
                 type="text"
+                aria-label="City"
                 placeholder="City"
                 value={newPatient.city}
                 onChange={(e) => setNewPatient({ ...newPatient, city: e.target.value })}
@@ -397,6 +451,7 @@ export default function App() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <select
+                aria-label="Insurance Provider"
                 value={newPatient.insurer}
                 onChange={(e) => setNewPatient({ ...newPatient, insurer: e.target.value })}
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
@@ -408,6 +463,7 @@ export default function App() {
               </select>
               <input
                 type="number"
+                aria-label="Estimated Bill INR"
                 placeholder="Est. Bill (INR)"
                 value={newPatient.estimated_bill_inr}
                 onChange={(e) =>
@@ -428,7 +484,7 @@ export default function App() {
                 type="submit"
                 className="px-4 py-2 rounded-xl bg-[#0F2942] text-white text-xs font-bold"
               >
-                Create Patient
+                Create Visit
               </button>
             </div>
           </form>

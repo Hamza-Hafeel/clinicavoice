@@ -81,11 +81,10 @@ def _log_trace(category: str, title: str, detail: str, status: str = "PASS", enc
 
 _log_trace(
     "SYSTEM",
-    "ClinicaVoice Guardrail Engine Initialized",
-    "DPDP Act 2023 PII masking active · Physician sign-off gate locked · Hey Koala krisp_viva ready",
+    "ClinicaVoice Clinical Compliance Engine Active",
+    "DPDP Act 2023 consent & PII masking enabled · Physician sign-off lock enforced",
     "PASS",
     "OPD-104",
-    "anthropic/claude-haiku-5.5",
 )
 
 

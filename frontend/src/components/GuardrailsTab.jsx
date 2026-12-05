@@ -1,21 +1,20 @@
-import { ShieldCheck, AlertTriangle, Activity, Terminal } from 'lucide-react'
+import { ShieldCheck, AlertTriangle, Activity, ClipboardList } from 'lucide-react'
 
 export default function GuardrailsTab({ encounter, traces }) {
   const checks = encounter?.guardrails?.checks || []
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* Left: Active Guardrails for Current Encounter */}
-      <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+      <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
-            Zespan Trust + Ease My Compliance Layer
+            Clinical Governance &amp; DPDP Act 2023
           </span>
           <h2 className="text-lg font-extrabold text-[#0F2942] mt-0.5">
-            Runtime Safety & DPDP Guardrails ({encounter?.id})
+            Active Compliance Gates ({encounter?.id})
           </h2>
           <p className="text-xs text-slate-600 mt-1">
-            Deterministic policy gates enforced around every Hey Koala voice turn and AWS Bedrock inference.
+            Automated safety &amp; consent rules enforced on every voice interaction and pre-auth check.
           </p>
         </div>
 
@@ -56,29 +55,30 @@ export default function GuardrailsTab({ encounter, traces }) {
         <div className="rounded-xl bg-[#0F2942] text-white p-4 space-y-2 text-xs">
           <div className="font-bold flex items-center gap-2">
             <Activity className="w-4 h-4 text-teal-300" />
-            Non-Negotiable Clinical Invariants
+            Mandatory Hospital Safeguards
           </div>
           <ul className="space-y-1 text-slate-200 list-disc pl-4">
-            <li>Zero autonomous diagnoses or drug prescriptions (<code className="bg-white/10 px-1 rounded">doctor_signoff_required</code>).</li>
-            <li>Phone numbers &amp; Aadhaar-like IDs masked before Bedrock reasoning (<code className="bg-white/10 px-1 rounded">DPDP Act 2023</code>).</li>
-            <li>Unstated vitals/labs are flagged missing instead of hallucinated.</li>
+            <li>Assistive clinical drafts only — zero autonomous diagnoses or prescriptions.</li>
+            <li>Personal phone numbers &amp; IDs redacted before AI structuring (DPDP Act 2023).</li>
+            <li>Unverified vitals or labs are flagged missing rather than inferred.</li>
           </ul>
         </div>
       </div>
 
-      {/* Right: Live Webhook & Tool Telemetry Feed */}
-      <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+      <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
-              Live Production Telemetry
+              Audit History
             </span>
             <h2 className="text-lg font-extrabold text-[#0F2942] flex items-center gap-2">
-              <Terminal className="w-4 h-4 text-teal-600 shrink-0" />
-              Hey Koala Webhooks, Tool Calls & Bedrock Traces
+              <ClipboardList className="w-4 h-4 text-teal-600 shrink-0" />
+              Encounter Activity &amp; Compliance Trail
             </h2>
           </div>
-          <span className="font-mono text-xs text-slate-500 whitespace-nowrap shrink-0">{traces?.length || 0} events</span>
+          <span className="font-mono text-xs text-slate-500 whitespace-nowrap shrink-0">
+            {traces?.length || 0} entries
+          </span>
         </div>
 
         <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
@@ -100,9 +100,6 @@ export default function GuardrailsTab({ encounter, traces }) {
                   )}
                 </div>
                 <p className="text-xs text-slate-600">{t.detail}</p>
-                {t.model && (
-                  <p className="font-mono text-[10px] text-slate-500">Model: {t.model}</p>
-                )}
               </div>
               <span
                 className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
