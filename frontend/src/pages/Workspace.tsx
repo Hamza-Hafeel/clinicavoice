@@ -1772,7 +1772,7 @@ export default function Workspace() {
           onUpdated={async (updated) => {
             setPlanModalOpen(false)
             await refreshAll()
-            setNotice(`Workspace plan updated to ${updated.plan === 'pro' ? 'Hospital TPA Pro' : 'Clinic Starter'}`)
+            setNotice(`Workspace plan updated to ${updated.plan === 'pro' ? 'Hospital TPA Pro' : 'Nursing Home Starter'}`)
           }}
         />
       )}
