@@ -610,7 +610,7 @@ function Faq() {
     { q: 'Does ClinicaVoice prescribe or diagnose on its own?', a: 'No. It is assistive only. It drafts the SOAP note and suggests ICD-10 codes, but prescriptions and the final note lock only after the attending physician approves and signs off.' },
     { q: 'Which languages can patients speak?', a: "English, Hindi, Kannada and Malayalam. Speech recognition uses noise filtering tuned for busy Indian waiting rooms, so background chatter doesn't end up in the record." },
     { q: 'Which insurers and TPAs does the claim check cover?', a: 'Notes are audited against pre-auth checklists for insurers like Star Health, HDFC ERGO, New India Assurance and ICICI Lombard, covering items such as baseline vitals, NS1 lab attachments and conservative-therapy history.' },
-    { q: 'Why does a "Voice Transport" popup appear when I start a voice call?', a: 'Your browser microphone needs a LiveKit WebSocket URL to join the live audio room. The popup only appears while that URL is not configured. You can still run the full flow using mic dictation or typing.' },
+    { q: 'Does ClinicaVoice work in noisy Indian OPDs?', a: 'Yes. Voice capture runs with crowd-filtering noise suppression tuned for waiting rooms, and supports English, Hindi, Kannada, and Malayalam speech recognition.' },
     { q: 'How is patient data protected?', a: 'Verbal DPDP consent is logged first. Phone and ID-like numbers are redacted before inference, secrets stay on the server, protected endpoints reject unauthenticated calls, and CORS is restricted to the ClinicaVoice domain.' },
   ]
   const [open, setOpen] = useState(0)

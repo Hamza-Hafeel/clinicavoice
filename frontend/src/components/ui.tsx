@@ -24,7 +24,7 @@ export function PlusMark({ className, style }: { className?: string; style?: CSS
 
 export function Logo({ light, className }: { light?: boolean; className?: string }) {
   return (
-    <a href="#/" className={cx('flex items-center gap-2', className)} aria-label="ClinicaVoice home">
+    <a href="/" className={cx('flex items-center gap-2', className)} aria-label="ClinicaVoice home">
       <PlusMark className="size-8" />
       <span className={cx('font-display text-[22px] leading-none tracking-tight', light ? 'text-white' : 'text-teal-900')}>
         clinicavoice

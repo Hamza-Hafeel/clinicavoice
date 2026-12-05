@@ -11,7 +11,6 @@ import {
   fetchHealth,
   resetEncounter,
   resolveEncounterGap,
-  saveLivekitConfig,
   signOffEncounter,
   startVoiceSession,
   type Encounter,
@@ -103,7 +102,6 @@ export default function Workspace() {
   const [addenda, setAddenda] = useState<string[]>([])
   const [auditing, setAuditing] = useState(false)
   const [signing, setSigning] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [newPatientOpen, setNewPatientOpen] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
 
@@ -194,8 +192,9 @@ export default function Workspace() {
 
       if (!res.has_livekit_url || !res.livekit_url) {
         setLiveCallState('idle')
-        setNotice(`Hey Koala room ${res.room_name} dispatched! Set LiveKit URL in Settings (⚙) for live mic audio, or use replay/mic dictation.`)
-        setSettingsOpen(true)
+        if (mode === 'doctor_scribe') toggleDictate()
+        else setListening(true)
+        setNotice(`Hey Koala room ${res.room_name} dispatched · local mic active`)
         return
       }
 
@@ -490,7 +489,7 @@ export default function Workspace() {
           <button onClick={resetAll} className="flex flex-1 items-center justify-center gap-2 rounded-full py-2.5 text-sm font-semibold text-teal-50 hover:bg-white/10">
             <Icon name="refresh" className="size-4" /> Reset
           </button>
-          <a href="#/" className="flex flex-1 items-center justify-center gap-2 rounded-full py-2.5 text-sm font-semibold text-teal-50 hover:bg-white/10">
+          <a href="/" className="flex flex-1 items-center justify-center gap-2 rounded-full py-2.5 text-sm font-semibold text-teal-50 hover:bg-white/10">
             <Icon name="home" className="size-4" /> Website
           </a>
         </div>
@@ -530,9 +529,9 @@ export default function Workspace() {
             <Pill tone={health?.voice_ready && health?.ai_ready ? 'white' : 'amber'} className="hidden sm:inline-flex">
               {health?.livekit_url_configured ? 'Voice & AI Live' : 'Bedrock & Zespan Live'}
             </Pill>
-            <button onClick={() => setSettingsOpen(true)} className="glass grid size-10 place-items-center rounded-full hover:bg-white/25" aria-label="Voice transport settings">
-              <Icon name="gear" className="size-[18px]" />
-            </button>
+            <Pill tone="white" className="hidden md:inline-flex">
+              CoastalCare OPD · Mangaluru
+            </Pill>
           </div>
         </header>
 
@@ -971,18 +970,6 @@ export default function Workspace() {
         </div>
       )}
 
-      {settingsOpen && (
-        <TransportSettings
-          onClose={() => setSettingsOpen(false)}
-          onSaved={() => {
-            setSettingsOpen(false)
-            refreshAll()
-            setNotice('Voice transport configured securely in server .env.')
-          }}
-          onError={(msg) => setNotice(msg)}
-        />
-      )}
-
       {newPatientOpen && (
         <NewPatientModal
           onClose={() => setNewPatientOpen(false)}
@@ -996,80 +983,6 @@ export default function Workspace() {
           }}
         />
       )}
-    </div>
-  )
-}
-
-function TransportSettings({
-  onClose,
-  onSaved,
-  onError,
-}: {
-  onClose: () => void
-  onSaved: () => void
-  onError: (msg: string) => void
-}) {
-  const [url, setUrl] = useState('')
-  const [secret, setSecret] = useState('')
-  const [saving, setSaving] = useState(false)
-  const valid = /^wss:\/\/.+/.test(url.trim()) && secret.trim().length > 0
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
-  const submit = async () => {
-    setSaving(true)
-    try {
-      await saveLivekitConfig(url.trim(), secret.trim())
-      onSaved()
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to save transport URL')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const field = 'mt-1.5 h-12 w-full rounded-2xl bg-teal-50 px-4 font-mono text-sm text-teal-950 outline-none ring-1 ring-teal-100 focus:bg-white focus:ring-2 focus:ring-teal-500'
-  return (
-    <div className="no-print fixed inset-0 z-50 grid place-items-center bg-teal-950/50 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="transport-title" className="w-full max-w-md animate-rise overflow-hidden rounded-[28px] bg-white shadow-soft" onClick={(e) => e.stopPropagation()}>
-        <div className="relative overflow-hidden bg-teal-banner px-7 py-6 text-white">
-          <Rings className="absolute -right-16 -top-20 size-[260px]" />
-          <div className="relative flex items-start justify-between gap-4">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-teal-100">Clinic admin</div>
-              <h2 id="transport-title" className="mt-1 font-display text-3xl">Voice transport</h2>
-            </div>
-            <button onClick={onClose} className="grid size-9 place-items-center rounded-full hover:bg-white/15" aria-label="Close settings">
-              <Icon name="x" className="size-4" />
-            </button>
-          </div>
-        </div>
-        <div className="p-7">
-          <p className="text-sm leading-relaxed text-muted">
-            Add the LiveKit WebSocket URL from your voice provider so Chrome joins live calls. Authenticated via <span className="font-mono">X-Admin-Key</span>.
-          </p>
-          <label className="mt-5 block text-sm font-semibold text-teal-950">
-            LiveKit URL
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="wss://your-project.livekit.cloud" className={field} />
-          </label>
-          <label className="mt-4 block text-sm font-semibold text-teal-950">
-            Admin secret
-            <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="ADMIN_SECRET" autoComplete="off" className={field} />
-          </label>
-          <div className="mt-6 flex justify-end gap-2">
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button disabled={!valid || saving} onClick={submit}>
-              {saving ? 'Saving…' : 'Save transport'}
-            </Button>
-          </div>
-        </div>
-      </div>
     </div>
   )
 }

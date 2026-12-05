@@ -166,14 +166,3 @@ export function startVoiceSession(body: {
     body: JSON.stringify(body),
   })
 }
-
-export function saveLivekitConfig(livekit_url: string, adminKey: string) {
-  return reqJson<{ status: string; livekit_url_configured: boolean }>('/api/config/livekit', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Admin-Key': adminKey,
-    },
-    body: JSON.stringify({ livekit_url }),
-  })
-}
