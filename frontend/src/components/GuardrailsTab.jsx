@@ -1,4 +1,4 @@
-import { ShieldCheck, AlertTriangle, Activity, ClipboardList } from 'lucide-react'
+import { ShieldCheck, AlertTriangle, Activity, FileClock } from 'lucide-react'
 
 export default function GuardrailsTab({ encounter, traces }) {
   const checks = encounter?.guardrails?.checks || []
@@ -8,13 +8,13 @@ export default function GuardrailsTab({ encounter, traces }) {
       <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
-            Clinical Governance &amp; DPDP Act 2023
+            Clinical Governance &amp; Privacy
           </span>
           <h2 className="text-lg font-extrabold text-[#0F2942] mt-0.5">
-            Active Compliance Gates ({encounter?.id})
+            DPDP Consent &amp; Safety Gates ({encounter?.id})
           </h2>
           <p className="text-xs text-slate-600 mt-1">
-            Automated safety &amp; consent rules enforced on every voice interaction and pre-auth check.
+            Automated checks enforced on every patient interaction, clinical summary, and insurer submission.
           </p>
         </div>
 
@@ -55,12 +55,12 @@ export default function GuardrailsTab({ encounter, traces }) {
         <div className="rounded-xl bg-[#0F2942] text-white p-4 space-y-2 text-xs">
           <div className="font-bold flex items-center gap-2">
             <Activity className="w-4 h-4 text-teal-300" />
-            Mandatory Hospital Safeguards
+            Mandatory Hospital Policy Invariants
           </div>
           <ul className="space-y-1 text-slate-200 list-disc pl-4">
-            <li>Assistive clinical drafts only — zero autonomous diagnoses or prescriptions.</li>
-            <li>Personal phone numbers &amp; IDs redacted before AI structuring (DPDP Act 2023).</li>
-            <li>Unverified vitals or labs are flagged missing rather than inferred.</li>
+            <li>Assistive only: zero autonomous prescriptions without attending sign-off.</li>
+            <li>Personal phone and ID numbers masked before external clinical inference (DPDP Act 2023).</li>
+            <li>Missing vitals or diagnostics are explicitly flagged rather than inferred.</li>
           </ul>
         </div>
       </div>
@@ -69,15 +69,15 @@ export default function GuardrailsTab({ encounter, traces }) {
         <div className="flex items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
-              Audit History
+              Immutable Activity Log
             </span>
             <h2 className="text-lg font-extrabold text-[#0F2942] flex items-center gap-2">
-              <ClipboardList className="w-4 h-4 text-teal-600 shrink-0" />
-              Encounter Activity &amp; Compliance Trail
+              <FileClock className="w-4 h-4 text-teal-600 shrink-0" />
+              Voice Session, Tool &amp; Compliance Audit Trail
             </h2>
           </div>
           <span className="font-mono text-xs text-slate-500 whitespace-nowrap shrink-0">
-            {traces?.length || 0} entries
+            {traces?.length || 0} events
           </span>
         </div>
 

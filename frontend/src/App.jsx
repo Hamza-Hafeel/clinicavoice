@@ -22,7 +22,7 @@ export default function App() {
   const [traces, setTraces] = useState([])
   const [health, setHealth] = useState({})
   const [toast, setToast] = useState('')
-  const [showAdminModal, setShowAdminModal] = useState(false)
+  const [showSettingsModal, setShowSettingsModal] = useState(false)
   const [livekitInput, setLivekitInput] = useState('')
   const [adminKeyInput, setAdminKeyInput] = useState('')
   const [showNewModal, setShowNewModal] = useState(false)
@@ -36,7 +36,7 @@ export default function App() {
 
   const notify = useCallback((msg) => {
     setToast(msg)
-    setTimeout(() => setToast((prev) => (prev === msg ? '' : prev)), 4200)
+    setTimeout(() => setToast((prev) => (prev === msg ? '' : prev)), 4500)
   }, [])
 
   const fetchAll = useCallback(async () => {
@@ -70,7 +70,7 @@ export default function App() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Admin-Key': adminKeyInput,
+        'X-Admin-Key': adminKeyInput.trim(),
       },
       body: JSON.stringify({ livekit_url: livekitInput }),
     })
@@ -79,9 +79,9 @@ export default function App() {
       notify(data.detail || 'Unauthorized or invalid LiveKit URL')
       return
     }
-    setShowAdminModal(false)
+    setShowSettingsModal(false)
     setAdminKeyInput('')
-    notify('Voice transport endpoint updated securely.')
+    notify('Voice WebRTC transport configured')
     fetchAll()
   }
 
@@ -99,94 +99,82 @@ export default function App() {
       setNewPatient({ ...newPatient, patient_name: '' })
       await fetchAll()
       setSelectedId(created.id)
-      notify(`Registered ${created.patient_name} (${created.id})`)
+      notify(`Added ${created.id} · ${created.patient_name}`)
     }
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-[#0F2942]">
-      {/* Subtle Toast */}
+    <div className="min-h-screen flex flex-col bg-[#F6F8FB]">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-[#0F2942] text-white px-4 py-3 rounded-xl shadow-xl text-xs font-semibold border border-teal-400/30 max-w-sm">
+        <div className="fixed bottom-5 right-5 z-50 bg-[#0F2942] text-white px-4 py-3 rounded-xl shadow-lg text-xs font-semibold border border-teal-400/40 max-w-sm">
           {toast}
         </div>
       )}
 
       {/* Clean Startup Product Header */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          {/* Brand Logo */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0F2942] to-[#0D9488] text-white flex items-center justify-center shadow-sm shrink-0">
-              <Stethoscope className="w-4 h-4" />
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#0F2942] text-white flex items-center justify-center shadow-xs">
+              <Stethoscope className="w-5 h-5 text-teal-300" />
             </div>
-            <div className="min-w-0">
+            <div>
               <div className="flex items-center gap-2">
-                <span className="text-base sm:text-lg font-extrabold tracking-tight text-[#0F2942]">
+                <h1 className="text-base sm:text-lg font-extrabold tracking-tight text-[#0F2942]">
                   ClinicaVoice
-                </span>
-                <span className="hidden md:inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                </h1>
+                <span className="hidden sm:inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
                   CoastalCare OPD · Mangaluru
                 </span>
               </div>
+              <p className="text-[11px] text-slate-500">
+                Ambient OPD Scribe &amp; Cashless Pre-Auth Guardrail
+              </p>
             </div>
           </div>
 
-          {/* Segmented SaaS Nav */}
-          <nav className="hidden sm:flex items-center bg-slate-100/90 p-1 rounded-xl gap-1">
-            {[
-              ['workbench', 'OPD Workbench'],
-              ['guardrails', 'Audit & Compliance'],
-              ['roi', 'Platform & Pricing'],
-            ].map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setActiveTab(id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
-                  activeTab === id
-                    ? 'bg-white text-[#0F2942] shadow-xs'
-                    : 'text-slate-600 hover:text-[#0F2942]'
+          <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${
+                health.voice_ready && health.ai_ready
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-slate-100 text-slate-600 border-slate-200'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  health.voice_ready && health.ai_ready ? 'bg-emerald-500' : 'bg-slate-400'
                 }`}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-
-          {/* Right Status & Settings */}
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-[11px] font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              {health.voice_ready && health.ai_ready ? 'Clinical AI Online' : 'Connecting...'}
+              />
+              {health.livekit_url_configured ? 'Voice & AI Online' : 'Clinical AI Online'}
             </span>
             <button
               type="button"
-              onClick={() => setShowAdminModal(true)}
-              className="p-2 rounded-lg text-slate-400 hover:text-[#0F2942] hover:bg-slate-100 transition"
-              title="Clinic Transport Settings"
-              aria-label="Clinic Transport Settings"
+              onClick={() => setShowSettingsModal(true)}
+              className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+              title="Clinic Administrator Settings"
+              aria-label="Clinic Administrator Settings"
             >
               <Settings className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Mobile Nav Row */}
-        <div className="sm:hidden px-4 pb-2.5 flex gap-1.5">
+        {/* Navigation Tabs */}
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 flex gap-1 sm:gap-2 overflow-x-auto border-t border-slate-100">
           {[
-            ['workbench', 'OPD Desk'],
-            ['guardrails', 'Compliance'],
-            ['roi', 'Pricing & ABDM'],
+            ['workbench', 'OPD Workspace'],
+            ['guardrails', `Compliance (${traces.length})`],
+            ['roi', 'ABDM & Plans'],
           ].map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-bold text-center transition ${
+              className={`px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition ${
                 activeTab === id
-                  ? 'bg-[#0F2942] text-white'
-                  : 'bg-slate-100 text-slate-600'
+                  ? 'border-teal-600 text-[#0F2942]'
+                  : 'border-transparent text-slate-500 hover:text-[#0F2942]'
               }`}
             >
               {label}
@@ -195,39 +183,30 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 flex-1 space-y-5">
-        {/* Clean Hospital Operations KPI Bar */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-              Today&apos;s OPD Queue
-            </span>
-            <div className="text-xl font-extrabold text-[#0F2942] mt-1">
+        {/* Compact Hospital Summary Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-white rounded-xl border border-slate-200/90 px-4 py-3">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase">Active OPD Queue</span>
+            <div className="text-xl font-extrabold text-[#0F2942] mt-0.5">
               {summary.total_encounters ?? encounters.length} Patients
             </div>
           </div>
-          <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-              Needs Pre-Auth Proof
-            </span>
-            <div className="text-xl font-extrabold text-amber-700 mt-1">
-              {summary.flagged_for_proof ?? 0} Flagged
+          <div className="bg-white rounded-xl border border-slate-200/90 px-4 py-3">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase">Pre-Auth Attention</span>
+            <div className="text-xl font-extrabold text-amber-700 mt-0.5">
+              {summary.flagged_for_proof ?? 0} Pending Proof
             </div>
           </div>
-          <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-              Claim-Ready Files
-            </span>
-            <div className="text-xl font-extrabold text-emerald-700 mt-1">
+          <div className="bg-white rounded-xl border border-slate-200/90 px-4 py-3">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase">Claims Cleared (&ge;85%)</span>
+            <div className="text-xl font-extrabold text-emerald-700 mt-0.5">
               {summary.claims_ready ?? 0} Verified
             </div>
           </div>
-          <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3.5 shadow-2xs">
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
-              Cashless Value At Risk
-            </span>
-            <div className="text-xl font-extrabold text-rose-700 font-mono mt-1">
+          <div className="bg-white rounded-xl border border-slate-200/90 px-4 py-3">
+            <span className="text-[11px] font-semibold text-slate-500 uppercase">Cashless Revenue At Risk</span>
+            <div className="text-xl font-extrabold text-rose-700 font-mono mt-0.5">
               ₹{Number(summary.at_risk_inr || 0).toLocaleString('en-IN')}
             </div>
           </div>
@@ -235,18 +214,17 @@ export default function App() {
 
         {activeTab === 'workbench' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left: OPD Queue */}
             <aside className="lg:col-span-3 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5 text-teal-600" /> OPD Patient List
+                  <Activity className="w-3.5 h-3.5 text-teal-600" /> Patient Queue
                 </h2>
                 <button
                   type="button"
                   onClick={() => setShowNewModal(true)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F2942] hover:bg-[#173a5c] text-white text-[11px] font-bold transition"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F2942] hover:bg-[#173a5c] text-white text-[11px] font-bold"
                 >
-                  <Plus className="w-3.5 h-3.5" /> New Visit
+                  <Plus className="w-3.5 h-3.5" /> New Patient
                 </button>
               </div>
 
@@ -297,7 +275,7 @@ export default function App() {
                       <div className="text-sm font-bold text-[#0F2942] mt-1">
                         {enc.patient_name}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                      <div className="text-[11px] text-slate-600 truncate">
                         {enc.insurer} · ₹{Number(enc.estimated_bill_inr || 0).toLocaleString('en-IN')}
                       </div>
                     </button>
@@ -306,17 +284,16 @@ export default function App() {
               </div>
             </aside>
 
-            {/* Center: Voice & Ambient Scribe */}
             <section className="lg:col-span-4">
               <VoiceConsole
                 encounter={selectedEncounter}
                 health={health}
                 onRefresh={fetchAll}
+                onOpenSettingsModal={() => setShowSettingsModal(true)}
                 onToast={notify}
               />
             </section>
 
-            {/* Right: Cashless Pre-Auth & SOAP Summary */}
             <section className="lg:col-span-5">
               <PreAuthPanel
                 encounter={selectedEncounter}
@@ -334,82 +311,78 @@ export default function App() {
         {activeTab === 'roi' && <RoiPilotTab encounter={selectedEncounter} />}
       </main>
 
-      {/* Clean Footer */}
-      <footer className="border-t border-slate-200/80 bg-white py-3.5 px-4 sm:px-6 text-[11px] text-slate-500">
-        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
-          <span>
-            <strong className="text-[#0F2942]">ClinicaVoice</strong> · Assistive Clinical Voice &amp; Cashless Pre-Auth Copilot
-          </span>
-          <span>DPDP Act 2023 Consent Logged · ABDM / FHIR R4 Compatible · Physician Sign-Off Required</span>
-        </div>
-      </footer>
-
-      {/* Protected Admin Transport Settings Modal */}
-      {showAdminModal && (
+      {/* Admin Settings Modal (Protected by X-Admin-Key) */}
+      {showSettingsModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={saveLivekitUrl}
-            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-3.5"
+            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-3"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-extrabold text-[#0F2942]">
-                Clinic Voice Transport Settings
+                Clinic Admin · Voice Transport
               </h3>
-              <button type="button" onClick={() => setShowAdminModal(false)}>
+              <button
+                type="button"
+                onClick={() => setShowSettingsModal(false)}
+                aria-label="Close Settings"
+              >
                 <X className="w-4 h-4 text-slate-500" />
               </button>
             </div>
             <p className="text-xs text-slate-600">
-              Admin authentication (<span className="font-mono">X-Admin-Key</span>) is required to update WebRTC transport settings.
+              Update real-time WebRTC endpoint (requires clinic administrator key).
             </p>
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1" htmlFor="lk-url">
-                WebRTC Server URL
+              <label htmlFor="admin-key-input" className="block text-[11px] font-bold text-slate-600 mb-1">
+                Admin Key
               </label>
               <input
-                id="lk-url"
-                type="text"
-                value={livekitInput}
-                onChange={(e) => setLivekitInput(e.target.value)}
-                placeholder="wss://your-voice-room.livekit.cloud"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
+                id="admin-key-input"
+                name="admin-key-input"
+                type="password"
+                value={adminKeyInput}
+                onChange={(e) => setAdminKeyInput(e.target.value)}
+                placeholder="Enter ADMIN_SECRET"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
                 required
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1" htmlFor="adm-key">
-                Admin Key
+              <label htmlFor="livekit-url-input" className="block text-[11px] font-bold text-slate-600 mb-1">
+                LiveKit Server URL
               </label>
               <input
-                id="adm-key"
-                type="password"
-                value={adminKeyInput}
-                onChange={(e) => setAdminKeyInput(e.target.value)}
-                placeholder="Enter ADMIN_SECRET from server .env"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs"
+                id="livekit-url-input"
+                name="livekit-url-input"
+                type="text"
+                value={livekitInput}
+                onChange={(e) => setLivekitInput(e.target.value)}
+                placeholder="wss://your-app.livekit.cloud"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
                 required
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setShowAdminModal(false)}
+                onClick={() => setShowSettingsModal(false)}
                 className="px-3.5 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-700"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-[#0F2942] hover:bg-[#173a5c] text-white text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold"
               >
-                Save Settings
+                Save Transport
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* New Visit Modal */}
+      {/* New Patient Modal */}
       {showNewModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <form
@@ -417,32 +390,44 @@ export default function App() {
             className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-3"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-[#0F2942]">Register OPD Patient</h3>
-              <button type="button" onClick={() => setShowNewModal(false)}>
+              <h3 className="text-base font-extrabold text-[#0F2942]">Register Walk-In Patient</h3>
+              <button
+                type="button"
+                onClick={() => setShowNewModal(false)}
+                aria-label="Close Register Modal"
+              >
                 <X className="w-4 h-4 text-slate-500" />
               </button>
             </div>
-            <input
-              type="text"
-              aria-label="Patient Full Name"
-              placeholder="Patient Full Name (e.g., Suresh Bhat)"
-              value={newPatient.patient_name}
-              onChange={(e) => setNewPatient({ ...newPatient, patient_name: e.target.value })}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
-              required
-            />
+            <div>
+              <label htmlFor="new-pat-name" className="sr-only">Patient Full Name</label>
+              <input
+                id="new-pat-name"
+                name="new-pat-name"
+                type="text"
+                placeholder="Patient Full Name (e.g., Suresh Bhat)"
+                value={newPatient.patient_name}
+                onChange={(e) => setNewPatient({ ...newPatient, patient_name: e.target.value })}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                required
+              />
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <input
-                type="text"
+                id="new-pat-age"
+                name="new-pat-age"
                 aria-label="Age and Sex"
+                type="text"
                 placeholder="Age / Sex (e.g. 50M)"
                 value={newPatient.age_sex}
                 onChange={(e) => setNewPatient({ ...newPatient, age_sex: e.target.value })}
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
               />
               <input
-                type="text"
+                id="new-pat-city"
+                name="new-pat-city"
                 aria-label="City"
+                type="text"
                 placeholder="City"
                 value={newPatient.city}
                 onChange={(e) => setNewPatient({ ...newPatient, city: e.target.value })}
@@ -451,7 +436,9 @@ export default function App() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <select
-                aria-label="Insurance Provider"
+                id="new-pat-insurer"
+                name="new-pat-insurer"
+                aria-label="Insurer"
                 value={newPatient.insurer}
                 onChange={(e) => setNewPatient({ ...newPatient, insurer: e.target.value })}
                 className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
@@ -462,8 +449,10 @@ export default function App() {
                 <option>ICICI Lombard</option>
               </select>
               <input
-                type="number"
+                id="new-pat-bill"
+                name="new-pat-bill"
                 aria-label="Estimated Bill INR"
+                type="number"
                 placeholder="Est. Bill (INR)"
                 value={newPatient.estimated_bill_inr}
                 onChange={(e) =>
@@ -484,7 +473,7 @@ export default function App() {
                 type="submit"
                 className="px-4 py-2 rounded-xl bg-[#0F2942] text-white text-xs font-bold"
               >
-                Create Visit
+                Register Patient
               </button>
             </div>
           </form>

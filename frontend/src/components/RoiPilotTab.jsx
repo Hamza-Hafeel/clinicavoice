@@ -1,4 +1,4 @@
-import { Building2, IndianRupee, MapPin, FileJson, CheckCircle2 } from 'lucide-react'
+import { Building2, IndianRupee, MapPin, FileJson } from 'lucide-react'
 
 export default function RoiPilotTab({ encounter }) {
   const fhirBundle = {
@@ -45,45 +45,42 @@ export default function RoiPilotTab({ encounter }) {
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-4">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
-              ClinicaVoice Plans
+              ClinicaVoice Plans for Indian Providers
             </span>
             <h2 className="text-lg font-extrabold text-[#0F2942] mt-0.5 flex items-center gap-2">
               <IndianRupee className="w-5 h-5 text-teal-600" />
-              Built for Tier-2 Clinics &amp; Multi-Specialty Hospitals
+              Transparent SaaS Pricing &amp; Hospital Impact
             </h2>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
               <div className="text-xs font-bold text-slate-500 uppercase">Clinic Starter</div>
-              <div className="text-2xl font-extrabold text-[#0F2942]">
+              <div className="text-2xl font-extrabold text-[#0F2942] mt-1">
                 ₹999 <span className="text-xs font-medium text-slate-500">/ doctor / mo</span>
               </div>
-              <ul className="text-xs text-slate-600 space-y-1 pt-1">
-                <li className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" /> Multilingual patient voice intake</li>
-                <li className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" /> Instant ABDM SOAP dictation</li>
-                <li className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" /> Under ₹35/day per physician</li>
-              </ul>
+              <p className="text-xs text-slate-600 mt-2">
+                Voice OPD intake + 20-sec ambient SOAP scribing. Replaces evening EHR typing.
+              </p>
             </div>
-            <div className="rounded-2xl border-2 border-teal-600 bg-teal-50/40 p-4 space-y-2">
-              <div className="text-xs font-bold text-teal-700 uppercase">Hospital TPA Pro</div>
-              <div className="text-2xl font-extrabold text-[#0F2942]">
+            <div className="rounded-xl border border-teal-500 bg-teal-50/50 p-4">
+              <div className="text-xs font-bold text-teal-700 uppercase">Nursing Home TPA Pro</div>
+              <div className="text-2xl font-extrabold text-[#0F2942] mt-1">
                 ₹9,999 <span className="text-xs font-medium text-slate-500">/ hospital / mo</span>
               </div>
-              <ul className="text-xs text-slate-600 space-y-1 pt-1">
-                <li className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" /> 20–100 bed cashless pre-auth audit</li>
-                <li className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" /> Real-time missing lab/vitals blocker</li>
-                <li className="flex items-center gap-1.5"><CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" /> Recovering 1 claim pays 2+ months</li>
-              </ul>
+              <p className="text-xs text-slate-600 mt-2">
+                20–100 bed cashless pre-auth guardrails. Preventing even 1 claim deduction pays for 2+ months.
+              </p>
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 p-4 space-y-1.5 text-xs text-slate-700">
+          <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-xs text-slate-700">
             <div className="font-bold text-[#0F2942] flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-teal-600" /> Works Alongside Any Existing HMS
+              <Building2 className="w-4 h-4 text-teal-600" /> Works Beside Your Existing HMS
             </div>
             <p>
-              Zero rip-and-replace IT migration. Clinics run ClinicaVoice in any browser and export clean ABDM FHIR R4 bundles and printable pre-auth sheets alongside existing billing software.
+              Runs as a lightweight browser &amp; QR overlay alongside existing billing or EMR tools, outputting
+              ABDM/FHIR JSON and cashless TPA pre-auth packets with zero server migration.
             </p>
           </div>
         </div>
@@ -93,9 +90,9 @@ export default function RoiPilotTab({ encounter }) {
             <MapPin className="w-4 h-4 text-teal-600" /> Coastal Karnataka Deployment Path
           </h3>
           <div className="space-y-2 text-xs text-slate-700">
-            <p><strong>Phase 1 (Mangaluru &amp; Moodbidri):</strong> Deploy shadow-mode voice pre-triage &amp; claim audit across 3 partner OPDs with zero workflow disruption.</p>
-            <p><strong>Phase 2 (14-Day Value Proof):</strong> Track saved consultation minutes and blocked TPA query errors per 100 cashless cases.</p>
-            <p><strong>Phase 3 (Regional Network):</strong> Expand across Dakshina Kannada &amp; Udupi specialty clinics via local HMS integrators.</p>
+            <p><strong>Phase 1:</strong> Shadow-mode OPD &amp; TPA desk validation across Moodbidri &amp; Mangaluru clinics.</p>
+            <p><strong>Phase 2:</strong> 14-day QR voice triage + cashless pre-auth guardrail trials in high-volume departments.</p>
+            <p><strong>Phase 3:</strong> Multi-hospital rollout across the Mangaluru–Udupi–Manipal medical corridor.</p>
           </div>
         </div>
       </div>
@@ -104,18 +101,18 @@ export default function RoiPilotTab({ encounter }) {
         <div className="flex items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-teal-300">
-              Standards Export
+              Standards Compliance
             </span>
             <h3 className="text-base font-bold flex items-center gap-2">
-              <FileJson className="w-4 h-4 text-teal-300 shrink-0" />
-              ABDM / FHIR R4 Bundle ({encounter?.id})
+              <FileJson className="w-4 h-4 text-teal-300" />
+              Live ABDM / FHIR R4 Record ({encounter?.id})
             </h3>
           </div>
           <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/10 text-teal-200 whitespace-nowrap shrink-0">
             NRCES Profile
           </span>
         </div>
-        <pre className="font-mono text-[11px] bg-slate-950/60 border border-white/10 rounded-xl p-4 overflow-auto max-h-[480px] text-teal-100 leading-relaxed">
+        <pre className="font-mono text-[11px] bg-slate-950/60 border border-white/10 rounded-xl p-4 overflow-auto max-h-[460px] text-teal-100 leading-relaxed">
           {JSON.stringify(fhirBundle, null, 2)}
         </pre>
       </div>

@@ -1,16 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import { Room, RoomEvent, Track } from 'livekit-client'
-import { Mic, MicOff, PhoneCall, PhoneOff, Sparkles, Volume2, Radio, RotateCcw } from 'lucide-react'
+import {
+  Mic,
+  MicOff,
+  PhoneCall,
+  PhoneOff,
+  Sparkles,
+  Volume2,
+  Radio,
+  RotateCcw,
+  Waves,
+} from 'lucide-react'
 
 export default function VoiceConsole({
   encounter,
   health,
   onRefresh,
+  onOpenSettingsModal,
   onToast,
 }) {
   const [mode, setMode] = useState('doctor_scribe')
   const [noiseProvider, setNoiseProvider] = useState('krisp_viva')
-  const [callState, setCallState] = useState('idle')
+  const [callState, setCallState] = useState('idle') // idle | connecting | live
   const [activeRoomName, setActiveRoomName] = useState('')
   const [transcriptText, setTranscriptText] = useState(encounter?.doctor_dictation || '')
   const [intakeText, setIntakeText] = useState(encounter?.intake?.transcript || '')
@@ -47,7 +58,7 @@ export default function VoiceConsole({
     }
   }, [])
 
-  async function startHeyKoalaCall() {
+  async function startLiveVoice() {
     if (!encounter) return
     setCallState('connecting')
     try {
@@ -62,14 +73,15 @@ export default function VoiceConsole({
         }),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.detail || 'Could not initiate voice session')
+      if (!res.ok) throw new Error(data.detail || 'Could not initiate voice room')
 
       setActiveRoomName(data.room_name)
       onRefresh()
 
       if (!data.has_livekit_url || !data.livekit_url) {
         setCallState('idle')
-        onToast('Voice room provisioned. Configure LiveKit WSS endpoint in Settings (gear icon) or use Mic Dictate.')
+        onToast('Voice transport URL is not configured yet — configure it in Settings or use Mic Dictate.')
+        onOpenSettingsModal()
         return
       }
 
@@ -107,14 +119,14 @@ export default function VoiceConsole({
       })
 
       setCallState('live')
-      onToast('Live voice consultation active.')
+      onToast(`Live consultation voice active · ${encounter.patient_name}`)
     } catch (err) {
       setCallState('idle')
-      onToast(err.message || 'Voice session error')
+      onToast(err.message || 'Voice connection error')
     }
   }
 
-  async function stopHeyKoalaCall() {
+  async function stopLiveVoice() {
     if (roomRef.current) {
       await roomRef.current.disconnect()
       roomRef.current = null
@@ -128,7 +140,7 @@ export default function VoiceConsole({
   function toggleBrowserDictation() {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SpeechRec) {
-      onToast('Direct browser microphone dictation unavailable in this browser — type or use Voice Call.')
+      onToast('Direct mic speech recognition is unavailable in this browser; please type or use Voice Call.')
       return
     }
     if (speechListening && speechRecRef.current) {
@@ -160,7 +172,7 @@ export default function VoiceConsole({
     setSpeechListening(true)
   }
 
-  async function runBedrockAudit() {
+  async function runClinicalAudit() {
     if (!encounter) return
     setIsAnalyzing(true)
     try {
@@ -185,51 +197,51 @@ export default function VoiceConsole({
     }
   }
 
-  async function resetEncounter() {
+  async function restoreInitialCase() {
     if (!encounter) return
     const res = await fetch(`/api/encounters/${encounter.id}/reset`, { method: 'POST' })
     if (res.ok) {
-      onToast(`Restored ${encounter.patient_name}'s baseline record`)
+      onToast(`Restored ${encounter.id} initial intake & pre-auth state`)
       await onRefresh()
     }
   }
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 flex flex-col gap-4">
+    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 flex flex-col gap-4">
       <div ref={audioContainerRef} className="hidden" />
 
-      {/* Patient Heading + Mode Switch */}
+      {/* Patient Title + Consultation Mode Switch */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
-            Voice Consultation
+            Consultation Capture
           </span>
-          <h2 className="text-base sm:text-lg font-extrabold text-[#0F2942]">
+          <h2 className="text-lg font-extrabold text-[#0F2942] leading-tight mt-0.5">
             {encounter?.patient_name}{' '}
             <span className="text-xs font-medium text-slate-500">
-              ({encounter?.age_sex} · {encounter?.city})
+              · {encounter?.age_sex}, {encounter?.city}
             </span>
           </h2>
         </div>
 
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+        <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl">
           <button
             type="button"
             onClick={() => setMode('patient_intake')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
               mode === 'patient_intake'
-                ? 'bg-white text-[#0F2942] shadow-2xs'
+                ? 'bg-white text-[#0F2942] shadow-xs'
                 : 'text-slate-600 hover:text-[#0F2942]'
             }`}
           >
-            Patient Triage
+            Patient Intake
           </button>
           <button
             type="button"
             onClick={() => setMode('doctor_scribe')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
               mode === 'doctor_scribe'
-                ? 'bg-[#0F2942] text-white shadow-2xs'
+                ? 'bg-[#0F2942] text-white shadow-xs'
                 : 'text-slate-600 hover:text-[#0F2942]'
             }`}
           >
@@ -238,89 +250,99 @@ export default function VoiceConsole({
         </div>
       </div>
 
-      {/* Clean Ambient Voice Card */}
+      {/* Voice Session Card */}
       <div
         className={`rounded-2xl border p-4 transition ${
           callState === 'live'
-            ? 'border-teal-500 bg-gradient-to-br from-teal-50 to-white'
-            : 'border-slate-200 bg-gradient-to-br from-slate-50 to-white'
+            ? 'border-teal-500 bg-linear-to-br from-teal-50 to-emerald-50/40'
+            : 'border-slate-200 bg-slate-50/70'
         }`}
       >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
             <div
               className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
                 callState === 'live'
-                  ? 'bg-teal-600 text-white animate-pulse shadow-md shadow-teal-500/20'
+                  ? 'bg-teal-600 text-white animate-pulse'
                   : 'bg-[#0F2942] text-white'
               }`}
             >
-              {callState === 'live' ? <Volume2 className="w-5 h-5" /> : <PhoneCall className="w-5 h-5" />}
+              {callState === 'live' ? (
+                <Volume2 className="w-5 h-5" />
+              ) : (
+                <Waves className="w-5 h-5 text-teal-300" />
+              )}
             </div>
-            <div className="min-w-0">
+            <div>
               <div className="flex items-center gap-2">
-                <span className="text-sm font-extrabold text-[#0F2942] truncate">
-                  {mode === 'patient_intake' ? 'Patient Intake Assistant' : 'Ambient Clinical Copilot'}
+                <span className="text-sm font-bold text-[#0F2942]">
+                  {mode === 'patient_intake' ? 'Voice Reception Desk' : 'Ambient Clinical Scribe'}
                 </span>
                 {callState === 'live' && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-600 text-white shrink-0">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-teal-600 text-white">
                     <Radio className="w-3 h-3" /> {agentSpeaking ? 'Speaking' : 'Listening'}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                {activeRoomName
-                  ? `Active room · ${activeRoomName}`
-                  : 'English · Hindi · Kannada · Malayalam voice capture'}
+              <p className="text-xs text-slate-600 mt-0.5">
+                English, Hindi, Kannada &amp; Malayalam voice support
+                {activeRoomName ? ` · Session active` : ''}
               </p>
             </div>
           </div>
-        </div>
 
-        <div className="mt-3.5 flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Audio noise suppression mode"
-            value={noiseProvider}
-            onChange={(e) => setNoiseProvider(e.target.value)}
-            disabled={callState !== 'idle'}
-            className="flex-1 min-w-[155px] text-xs bg-white border border-slate-200 rounded-xl px-3 py-2 font-semibold text-slate-700"
-          >
-            <option value="krisp_viva">OPD Noise Isolation (Krisp Viva)</option>
-            <option value="krisp">Standard Noise Filter</option>
-            <option value="none">Direct Mic</option>
-          </select>
+          <div className="flex items-center gap-2">
+            <label htmlFor="noise-profile" className="sr-only">
+              Audio Noise Filter
+            </label>
+            <select
+              id="noise-profile"
+              name="noise-profile"
+              value={noiseProvider}
+              onChange={(e) => setNoiseProvider(e.target.value)}
+              disabled={callState !== 'idle'}
+              className="text-xs bg-white border border-slate-200 rounded-xl px-2.5 py-2 font-medium text-slate-700"
+            >
+              <option value="krisp_viva">OPD Crowd Filter</option>
+              <option value="krisp">Standard Denoise</option>
+              <option value="none">Raw Audio</option>
+            </select>
 
-          {callState === 'live' ? (
-            <button
-              type="button"
-              onClick={stopHeyKoalaCall}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition whitespace-nowrap shrink-0"
-            >
-              <PhoneOff className="w-3.5 h-3.5" /> End Call
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={startHeyKoalaCall}
-              disabled={callState === 'connecting'}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition whitespace-nowrap shrink-0"
-            >
-              <PhoneCall className="w-3.5 h-3.5" />
-              {callState === 'connecting' ? 'Connecting...' : 'Start Voice Call'}
-            </button>
-          )}
+            {callState === 'live' ? (
+              <button
+                type="button"
+                onClick={stopLiveVoice}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition whitespace-nowrap shrink-0"
+              >
+                <PhoneOff className="w-3.5 h-3.5" /> End Session
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={startLiveVoice}
+                disabled={callState === 'connecting'}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs transition whitespace-nowrap shrink-0"
+              >
+                <PhoneCall className="w-3.5 h-3.5" />
+                {callState === 'connecting' ? 'Starting...' : 'Start Voice Call'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Transcript / Dictation Box */}
+      {/* Clinical Note / Dictation Input */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor="clinical-transcript" className="text-xs font-bold text-slate-700">
+          <label
+            htmlFor="clinical-transcript"
+            className="text-xs font-bold text-slate-700"
+          >
             {mode === 'patient_intake'
-              ? 'Pre-Visit Symptom Transcript'
-              : 'Doctor Consultation Note'}
+              ? 'Patient Intake Transcript & Verbal Consent'
+              : 'Clinician Dictation & Assessment Notes'}
           </label>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleBrowserDictation}
@@ -337,11 +359,11 @@ export default function VoiceConsole({
             {['OPD-104', 'OPD-105', 'OPD-106'].includes(encounter?.id) && (
               <button
                 type="button"
-                onClick={resetEncounter}
+                onClick={restoreInitialCase}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0"
-                title="Restore sample baseline"
+                title="Restore initial encounter record"
               >
-                <RotateCcw className="w-3.5 h-3.5" /> Reset
+                <RotateCcw className="w-3.5 h-3.5" /> Restore
               </button>
             )}
           </div>
@@ -349,6 +371,7 @@ export default function VoiceConsole({
 
         <textarea
           id="clinical-transcript"
+          name="clinical-transcript"
           rows={5}
           value={mode === 'patient_intake' ? intakeText : transcriptText}
           onChange={(e) =>
@@ -358,16 +381,16 @@ export default function VoiceConsole({
           }
           placeholder={
             mode === 'patient_intake'
-              ? 'Captured patient complaints, symptom duration, and consent...'
-              : 'Dictate exam findings, vitals, lab results, and cashless admission plan...'
+              ? 'Patient chief complaints, onset duration, allergies, and consent record...'
+              : 'Dictate clinical findings, vitals, investigations, and cashless care plan...'
           }
           className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm text-[#0F2942] leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600"
         />
 
-        {/* Quick Patient Metadata Strip */}
+        {/* Quick Triage & Consent Strip */}
         <div className="grid grid-cols-3 gap-2 text-xs">
           <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2">
-            <span className="text-slate-500 block text-[10px] uppercase font-bold">Priority</span>
+            <span className="text-slate-500 block text-[10px] uppercase font-semibold">Acuity</span>
             <span
               className={`font-bold ${
                 encounter?.intake?.triage_level === 'Emergency'
@@ -381,13 +404,13 @@ export default function VoiceConsole({
             </span>
           </div>
           <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2">
-            <span className="text-slate-500 block text-[10px] uppercase font-bold">Allergies</span>
+            <span className="text-slate-500 block text-[10px] uppercase font-semibold">Allergies</span>
             <span className="font-bold text-[#0F2942] truncate block">
               {encounter?.intake?.allergies || 'None'}
             </span>
           </div>
           <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2">
-            <span className="text-slate-500 block text-[10px] uppercase font-bold">DPDP Consent</span>
+            <span className="text-slate-500 block text-[10px] uppercase font-semibold">DPDP Consent</span>
             <span
               className={`font-bold ${
                 encounter?.dpdp_consent?.granted ? 'text-emerald-700' : 'text-amber-700'
@@ -398,26 +421,31 @@ export default function VoiceConsole({
           </div>
         </div>
 
-        {/* Action Bar */}
+        {/* Action Row */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+          <label
+            htmlFor="high-accuracy-audit"
+            className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer"
+          >
             <input
+              id="high-accuracy-audit"
+              name="high-accuracy-audit"
               type="checkbox"
               checked={useSmartModel}
               onChange={(e) => setUseSmartModel(e.target.checked)}
               className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
             />
-            <span>Deep Clinical Review Mode</span>
+            <span>Thorough Policy Cross-Check</span>
           </label>
 
           <button
             type="button"
-            onClick={runBedrockAudit}
+            onClick={runClinicalAudit}
             disabled={isAnalyzing}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F2942] hover:bg-[#173a5c] disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-xs transition"
           >
             <Sparkles className="w-4 h-4 text-teal-300" />
-            {isAnalyzing ? 'Analyzing Clinical Record...' : 'Generate SOAP & Audit Claim'}
+            {isAnalyzing ? 'Analyzing Clinical Note...' : 'Generate SOAP & Run Pre-Auth Audit'}
           </button>
         </div>
       </div>
