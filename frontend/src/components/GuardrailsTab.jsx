@@ -59,8 +59,8 @@ export default function GuardrailsTab({ encounter, traces }) {
             Non-Negotiable Clinical Invariants
           </div>
           <ul className="space-y-1 text-slate-200 list-disc pl-4">
-            <li>Zero autonomous diagnoses or drug prescriptions (`doctor_signoff_required = true`).</li>
-            <li>Phone numbers & Aadhaar-like IDs masked before Bedrock reasoning (`DPDP Act 2023`).</li>
+            <li>Zero autonomous diagnoses or drug prescriptions (<code className="bg-white/10 px-1 rounded">doctor_signoff_required</code>).</li>
+            <li>Phone numbers &amp; Aadhaar-like IDs masked before Bedrock reasoning (<code className="bg-white/10 px-1 rounded">DPDP Act 2023</code>).</li>
             <li>Unstated vitals/labs are flagged missing instead of hallucinated.</li>
           </ul>
         </div>
@@ -68,17 +68,17 @@ export default function GuardrailsTab({ encounter, traces }) {
 
       {/* Right: Live Webhook & Tool Telemetry Feed */}
       <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-teal-700">
               Live Production Telemetry
             </span>
             <h2 className="text-lg font-extrabold text-[#0F2942] flex items-center gap-2">
-              <Terminal className="w-4 h-4 text-teal-600" />
+              <Terminal className="w-4 h-4 text-teal-600 shrink-0" />
               Hey Koala Webhooks, Tool Calls & Bedrock Traces
             </h2>
           </div>
-          <span className="font-mono text-xs text-slate-500">{traces?.length || 0} events</span>
+          <span className="font-mono text-xs text-slate-500 whitespace-nowrap shrink-0">{traces?.length || 0} events</span>
         </div>
 
         <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">

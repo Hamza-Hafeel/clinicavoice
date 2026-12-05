@@ -305,7 +305,7 @@ export default function VoiceConsole({
               <button
                 type="button"
                 onClick={stopHeyKoalaCall}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition whitespace-nowrap shrink-0"
               >
                 <PhoneOff className="w-3.5 h-3.5" /> End Call
               </button>
@@ -314,7 +314,7 @@ export default function VoiceConsole({
                 type="button"
                 onClick={startHeyKoalaCall}
                 disabled={callState === 'connecting'}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-xs font-bold shadow-sm transition whitespace-nowrap shrink-0"
               >
                 <PhoneCall className="w-3.5 h-3.5" />
                 {callState === 'connecting' ? 'Connecting...' : 'Start Live Call'}
@@ -345,25 +345,25 @@ export default function VoiceConsole({
               ? 'Patient Pre-Triage Transcript (DPDP Consent + Symptoms)'
               : 'Doctor Post-Consult Voice Dictation'}
           </label>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleBrowserDictation}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition whitespace-nowrap shrink-0 ${
                 speechListening
                   ? 'bg-rose-50 text-rose-700 border-rose-300'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
               {speechListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-              {speechListening ? 'Stop Mic' : 'Quick Mic Dictate'}
+              {speechListening ? 'Stop Mic' : 'Mic Dictate'}
             </button>
 
             {['OPD-104', 'OPD-105', 'OPD-106'].includes(encounter?.id) && (
               <button
                 type="button"
                 onClick={resetEncounter}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0"
                 title="Reset case back to initial demo state"
               >
                 <RotateCcw className="w-3.5 h-3.5" /> Reset
@@ -429,7 +429,9 @@ export default function VoiceConsole({
               onChange={(e) => setUseSmartModel(e.target.checked)}
               className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
             />
-            Deep Audit Mode (<span className="font-mono">Claude Sonnet 5.5</span>)
+            <span>
+              Deep Audit Mode (<code className="font-mono">Claude Sonnet 5.5</code>)
+            </span>
           </label>
 
           <button

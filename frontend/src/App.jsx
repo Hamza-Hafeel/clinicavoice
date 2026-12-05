@@ -157,17 +157,17 @@ export default function App() {
         </div>
 
         {/* Sub-nav Tabs */}
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 flex gap-1 overflow-x-auto border-t border-slate-100">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 flex gap-1 sm:gap-2 overflow-x-auto border-t border-slate-100">
           {[
-            ['workbench', 'Clinical Workbench'],
-            ['guardrails', `Guardrails & Live Traces (${traces.length})`],
-            ['roi', 'Hospital ROI & ABDM Bundle'],
+            ['workbench', 'Workbench'],
+            ['guardrails', `Guardrails (${traces.length})`],
+            ['roi', 'ROI & ABDM'],
           ].map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition ${
+              className={`px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition ${
                 activeTab === id
                   ? 'border-teal-600 text-[#0F2942]'
                   : 'border-transparent text-slate-500 hover:text-[#0F2942]'

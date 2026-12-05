@@ -109,7 +109,7 @@ export default function RoiPilotTab({ encounter }) {
               Live ABDM / FHIR R4 Bundle ({encounter?.id})
             </h3>
           </div>
-          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/10 text-teal-200">
+          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white/10 text-teal-200 whitespace-nowrap shrink-0">
             NRCES Profile
           </span>
         </div>

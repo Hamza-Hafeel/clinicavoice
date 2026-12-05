@@ -83,12 +83,12 @@ export default function PreAuthPanel({ encounter, onRefresh, onToast }) {
             : 'bg-amber-50/70 border-amber-300/90'
         }`}
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex-1 min-w-0">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
               Step 2 · AWS Bedrock TPA Claim Guardrail
             </span>
-            <h3 className="text-base font-extrabold text-[#0F2942] mt-0.5 flex items-center gap-2">
+            <h3 className="text-base font-extrabold text-[#0F2942] mt-0.5 flex flex-wrap items-center gap-2">
               {encounter.insurer}
               <span className="font-mono text-xs font-medium text-slate-500">
                 {encounter.policy_no}
@@ -97,7 +97,7 @@ export default function PreAuthPanel({ encounter, onRefresh, onToast }) {
             <p className="text-[11px] text-slate-600 mt-0.5">{tpa.rule_reference}</p>
           </div>
 
-          <div className="text-right">
+          <div className="text-right shrink-0">
             <div
               className={`text-2xl font-extrabold font-mono ${
                 isReady ? 'text-emerald-700' : 'text-amber-700'
