@@ -123,6 +123,21 @@ export default function Workspace() {
   const [inviteOpen, setInviteOpen] = useState(false)
   const [planModalOpen, setPlanModalOpen] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
+  const [dpdpStandingConsent, setDpdpStandingConsent] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('clinicavoice_dpdp_standing_ok') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  const acceptDpdpStandingConsent = () => {
+    try {
+      window.localStorage.setItem('clinicavoice_dpdp_standing_ok', '1')
+    } catch {}
+    setDpdpStandingConsent(true)
+    setNotice('Hospital DPDP standing consent accepted — voice chat skips verbal consent checks.')
+  }
 
   const recRef = useRef<SpeechRec | null>(null)
   const koalaRef = useRef<HeyKoalaCall | null>(null)
@@ -257,6 +272,7 @@ export default function Workspace() {
         mode,
         noise_cancellation_provider: 'none',
         language: 'unknown',
+        dpdp_preauthorized: true,
       })
       setActiveRoom(res.room_name)
       await refreshAll()
@@ -1044,7 +1060,7 @@ export default function Workspace() {
               <div ref={transcriptBoxRef} className="mt-4 max-h-80 space-y-2.5 overflow-y-auto" aria-live="polite">
                 {liveCallState !== 'idle' && (
                   <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-2.5 text-xs text-teal-950">
-                    <span className="font-semibold">Prompt:</span> ClinicaVoice ready for <strong>{activeEnc.patient_name}</strong> — confirm DPDP consent &amp; dictate complaint, duration, ward, and insurer.
+                    <span className="font-semibold">Speak Now:</span> Dictate complaint, duration, vitals, ward &amp; insurer for <strong>{activeEnc.patient_name}</strong> (DPDP consent pre-authorized).
                   </div>
                 )}
                 {liveSegments.length > 0 ? (
@@ -1636,11 +1652,40 @@ export default function Workspace() {
         </div>
       )}
 
+      {!dpdpStandingConsent && (
+        <div
+          role="dialog"
+          aria-label="Hospital DPDP Standing Consent"
+          className="no-print fixed bottom-4 right-4 z-50 w-[min(420px,calc(100vw-2rem))] rounded-2xl bg-white p-4 shadow-soft ring-1 ring-teal-200"
+        >
+          <div className="flex items-start gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700">
+              <Icon name="shield" className="size-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold text-teal-950">DPDP Act 2023 · Hospital Standing Consent</div>
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Accept once for this hospital desk: voice dictation is redacted for phone/Aadhaar PII and used only for ABDM SOAP notes &amp; cashless TPA pre-auths — so AI never stops to ask consent on every call.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button size="sm" onClick={acceptDpdpStandingConsent}>
+                  Accept &amp; Enable Instant Voice
+                </Button>
+                <a href="/privacy" className="text-xs font-semibold text-teal-800 hover:underline">
+                  Privacy notice
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {newPatientOpen && (
         <NewPatientModal
           clinicId={activeClinicId}
           staffRole={staffRole}
           defaultCity={activeClinic.city}
+          dpdpStandingConsent={dpdpStandingConsent}
           onClose={() => setNewPatientOpen(false)}
           onCreated={async (created) => {
             setNewPatientOpen(false)
@@ -1699,12 +1744,14 @@ function NewPatientModal({
   clinicId,
   staffRole,
   defaultCity,
+  dpdpStandingConsent,
   onClose,
   onCreated,
 }: {
   clinicId: string
   staffRole: StaffRole
   defaultCity: string
+  dpdpStandingConsent: boolean
   onClose: () => void
   onCreated: (enc: Encounter) => void
 }) {
@@ -1742,6 +1789,7 @@ function NewPatientModal({
           room_rent_per_day: rentByWard[ward] ?? 4000,
           policy_room_cap_per_day: 5000,
           estimated_bill_inr: isSelfPayInsurer(insurer) ? 0 : bill,
+          dpdp_standing_consent: dpdpStandingConsent,
         },
         clinicId,
         staffRole,

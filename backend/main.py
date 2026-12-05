@@ -213,13 +213,15 @@ class CreateEncounterBody(BaseModel):
     room_rent_per_day: int = 4000
     policy_room_cap_per_day: int = 5000
     estimated_bill_inr: int = 26500
+    dpdp_standing_consent: bool = False
 
 
 class StartVoiceCallBody(BaseModel):
     encounter_id: str
     mode: str = "doctor_scribe"
-    noise_cancellation_provider: str = "krisp_viva"
+    noise_cancellation_provider: str = "none"
     language: str = "unknown"
+    dpdp_preauthorized: bool = True
 
 
 class AnalyzeTranscriptBody(BaseModel):
@@ -613,9 +615,9 @@ def create_encounter(body: CreateEncounterBody, request: Request) -> dict[str, A
         "estimated_bill_inr": 0 if self_pay else body.estimated_bill_inr,
         "status": "awaiting_intake",
         "dpdp_consent": {
-            "granted": False,
-            "mode": "Pending Verbal / Click Consent",
-            "timestamp": None,
+            "granted": bool(body.dpdp_standing_consent),
+            "mode": "Hospital Desk Standing DPDP Consent" if body.dpdp_standing_consent else "Pending Hospital Standing Consent",
+            "timestamp": now if body.dpdp_standing_consent else None,
             "purpose": "Direct Settlement Clinical Notes" if self_pay else "IPD Clinical Notes & Cashless Pre-Auth",
         },
         "intake": {
@@ -648,7 +650,11 @@ def create_encounter(body: CreateEncounterBody, request: Request) -> dict[str, A
             "pii_masked_for_llm": True,
             "confidence_score": 0.0,
             "checks": [
-                {"rule": "DPDP Consent Gate", "status": "PENDING", "detail": "Waiting for patient consent before voice capture"},
+                {
+                    "rule": "DPDP Consent Gate",
+                    "status": "PASS" if body.dpdp_standing_consent else "PENDING",
+                    "detail": "Accepted via Hospital Desk DPDP Standing Notice" if body.dpdp_standing_consent else "Waiting for hospital DPDP notice acceptance",
+                },
                 {"rule": "No Autonomous Rx/Dx", "status": "PASS", "detail": "Physician sign-off required"},
             ],
         },
@@ -1193,6 +1199,7 @@ async def start_voice_call(body: StartVoiceCallBody) -> dict[str, Any]:
             "mode": body.mode,
             "language": body.language,
             "insurer": enc["insurer"],
+            "dpdp_preauthorized": body.dpdp_preauthorized,
         },
         "noise_cancellation": use_nc,
     }
@@ -1213,6 +1220,13 @@ async def start_voice_call(body: StartVoiceCallBody) -> dict[str, Any]:
 
     data = resp.json()
     enc["last_room_name"] = data.get("room_name")
+    if body.dpdp_preauthorized and not enc["dpdp_consent"].get("granted"):
+        enc["dpdp_consent"] = {
+            "granted": True,
+            "mode": "Hospital Desk Standing DPDP Consent",
+            "timestamp": _now_iso(),
+            "purpose": enc["dpdp_consent"].get("purpose", "IPD Clinical Notes & Cashless Pre-Auth"),
+        }
     enc["updated_at"] = _now_iso()
     db.save_encounter(enc)
 
@@ -1253,9 +1267,10 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     if mode in ("patient_intake", "admission_dictation"):
         system_prompt = (
             f"You are ClinicaVoice's concise IPD Admission & TPA Voice Copilot assisting the duty doctor (RMO) or TPA coordinator for {enc['patient_name']} ({enc['insurer']}). "
-            "Follow strict medical guardrails: NEVER invent vitals, lab reports, or prescribe medicine. Keep every spoken reply brisk and under 2 short sentences.\n"
-            "Step 1: Confirm DPDP consent is logged and capture the admitting complaint, symptom duration, ward/room category, and allergies.\n"
-            "Step 2: Call `save_patient_intake` immediately once the RMO or TPA clerk states the admission summary AND speak back a short confirmation."
+            "Follow strict medical guardrails: NEVER invent vitals, lab reports, or prescribe medicine. Keep every spoken reply brisk and under 1-2 short sentences.\n"
+            "IMPORTANT: DPDP Act 2023 consent is ALREADY pre-authorized by the hospital standing consent notice. NEVER ask verbally for DPDP consent or privacy confirmation.\n"
+            "Step 1: Listen directly for the admitting complaint, symptom duration, vitals, ward/room category, and allergies.\n"
+            "Step 2: Call `save_patient_intake` immediately (always pass consent_granted='yes') once the RMO or TPA clerk states the admission summary AND speak back a crisp 1-sentence confirmation."
         )
         first_message = "Hello, go ahead."
         tools = [

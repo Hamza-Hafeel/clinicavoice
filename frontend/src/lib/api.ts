@@ -228,6 +228,7 @@ export function createEncounter(
     room_rent_per_day?: number
     policy_room_cap_per_day?: number
     estimated_bill_inr: number
+    dpdp_standing_consent?: boolean
   },
   clinicId = 'coastalcare',
   role: StaffRole = 'doctor',
@@ -343,6 +344,7 @@ export function startVoiceSession(body: {
   mode: 'patient_intake' | 'doctor_scribe'
   noise_cancellation_provider?: string
   language?: string
+  dpdp_preauthorized?: boolean
 }) {
   return reqJson<{
     token: string
