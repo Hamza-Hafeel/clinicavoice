@@ -169,10 +169,10 @@ def _log_trace(
 if not db.list_traces(limit=1):
     _log_trace(
         "SYSTEM",
-        "ClinicaVoice Multi-Clinic Compliance Engine Active",
-        "SQLite tenant isolation, DPDP Act 2023 PII masking, RBAC sign-off lock & Zespan tracing online",
+        "ClinicaVoice Multi-Hospital Compliance Engine Active",
+        "PostgreSQL tenant isolation, DPDP Act 2023 PII masking, RBAC sign-off lock & Zespan tracing online",
         "PASS",
-        "OPD-104",
+        "IPD-104",
         "anthropic/claude-haiku-5.5",
         "coastalcare",
     )
@@ -203,7 +203,10 @@ class CreateEncounterBody(BaseModel):
     city: str = "Mangaluru"
     insurer: str = "Star Health"
     policy_no: str = "SH-KA-202601"
-    estimated_bill_inr: int = 45000
+    ward_category: str = "Semi-Private Ward"
+    room_rent_per_day: int = 4000
+    policy_room_cap_per_day: int = 5000
+    estimated_bill_inr: int = 26500
 
 
 class StartVoiceCallBody(BaseModel):
@@ -578,14 +581,17 @@ def create_encounter(body: CreateEncounterBody, request: Request) -> dict[str, A
         "age_sex": body.age_sex.strip() or "45M",
         "city": body.city.strip() or clinic["city"],
         "insurer": insurer_label,
-        "policy_no": "" if self_pay else (body.policy_no.strip() or f"POL-{enc_id.replace('OPD-', '')}"),
+        "policy_no": "" if self_pay else (body.policy_no.strip() or f"POL-{enc_id.replace('IPD-', '').replace('OPD-', '')}"),
+        "ward_category": body.ward_category,
+        "room_rent_per_day": body.room_rent_per_day,
+        "policy_room_cap_per_day": body.policy_room_cap_per_day,
         "estimated_bill_inr": 0 if self_pay else body.estimated_bill_inr,
         "status": "awaiting_intake",
         "dpdp_consent": {
             "granted": False,
             "mode": "Pending Verbal / Click Consent",
             "timestamp": None,
-            "purpose": "OPD Pre-Triage, Ambient Clinical Notes & Direct Settlement" if self_pay else "OPD Pre-Triage, Ambient Clinical Notes & Cashless Pre-Auth",
+            "purpose": "Direct Settlement Clinical Notes" if self_pay else "IPD Clinical Notes & Cashless Pre-Auth",
         },
         "intake": {
             "chief_complaint": "Awaiting patient voice intake...",
@@ -1000,7 +1006,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     _verify_webhook(request)
     body = await request.json()
     metadata = body.get("metadata") or {}
-    enc_id = metadata.get("encounter_id", "OPD-104")
+    enc_id = metadata.get("encounter_id", "IPD-104")
     mode = metadata.get("mode", "doctor_scribe")
     lang = metadata.get("language", "unknown")
     public_base = os.getenv("PUBLIC_BASE_URL", "https://clinicavoice.nexusmod.works").rstrip("/")
@@ -1008,19 +1014,17 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     tool_headers = {"Content-Type": "application/json", **({"X-Webhook-Secret": webhook_secret} if webhook_secret else {})}
     secret_q = f"?secret={webhook_secret}" if webhook_secret else ""
 
-    enc = db.get_encounter(enc_id) or (db.list_encounters() or [fresh_seed_map()["OPD-104"]])[0]
+    enc = db.get_encounter(enc_id) or (db.list_encounters() or [fresh_seed_map()["IPD-104"]])[0]
 
-    if mode == "patient_intake":
+    if mode in ("patient_intake", "admission_dictation"):
         system_prompt = (
-            f"You are ClinicaVoice's warm, concise OPD voice triage assistant for patient {enc['patient_name']} ({enc['insurer']}). "
-            "Follow strict medical guardrails: NEVER diagnose or prescribe medicine. Keep every spoken reply natural and under 2 short sentences.\n"
-            "Step 1: Greet warmly and ask for verbal consent to record symptoms for the doctor.\n"
-            "Step 2: Listen to their symptoms, how many days it has lasted (duration), red flags (fever, vomiting, chest pain), and any allergies.\n"
-            "Step 3: As soon as the patient consents and shares their main symptom, call `save_patient_intake` right away AND speak back a warm confirmation telling them the doctor now has their summary."
+            f"You are ClinicaVoice's concise IPD Admission & TPA Voice Copilot assisting the duty doctor (RMO) or TPA coordinator for {enc['patient_name']} ({enc['insurer']}). "
+            "Follow strict medical guardrails: NEVER invent vitals, lab reports, or prescribe medicine. Keep every spoken reply brisk and under 2 short sentences.\n"
+            "Step 1: Confirm DPDP consent is logged and capture the admitting complaint, symptom duration, ward/room category, and allergies.\n"
+            "Step 2: Call `save_patient_intake` immediately once the RMO or TPA clerk states the admission summary AND speak back a short confirmation."
         )
         first_message = (
-            f"Namaste! I am your ClinicaVoice Reception assistant. Before we begin your check-in for {enc['patient_name']}, "
-            "do I have your consent to share your symptoms with your doctor?"
+            f"ClinicaVoice Ward Copilot ready for {enc['patient_name']}. Please confirm patient DPDP consent and dictate the admission summary."
         )
         tools = [
             {
@@ -1122,7 +1126,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
 async def tool_save_intake(request: Request) -> dict[str, Any]:
     _verify_webhook(request)
     data = await request.json()
-    enc_id = data.get("encounter_id", "OPD-104")
+    enc_id = data.get("encounter_id", "IPD-104")
     enc = db.get_encounter(enc_id) or db.list_encounters()[0]
     consent = str(data.get("consent_granted", "yes")).lower() in ("yes", "true", "1", "granted")
     summary = data.get("transcript_summary") or data.get("chief_complaint") or "Verbal intake logged."
@@ -1156,7 +1160,7 @@ async def tool_save_intake(request: Request) -> dict[str, Any]:
 async def tool_clinical_audit(request: Request) -> dict[str, Any]:
     _verify_webhook(request)
     data = await request.json()
-    enc_id = data.get("encounter_id", "OPD-104")
+    enc_id = data.get("encounter_id", "IPD-104")
     enc = db.get_encounter(enc_id) or db.list_encounters()[0]
     note = data.get("doctor_note", "").strip()
     if note:
@@ -1177,7 +1181,7 @@ async def tool_clinical_audit(request: Request) -> dict[str, Any]:
 async def tool_confirm_proof(request: Request) -> dict[str, Any]:
     _verify_webhook(request)
     data = await request.json()
-    enc_id = data.get("encounter_id", "OPD-104")
+    enc_id = data.get("encounter_id", "IPD-104")
     enc = db.get_encounter(enc_id) or db.list_encounters()[0]
     proof = data.get("confirmed_proof", "").strip()
     combined = f"{enc.get('doctor_dictation', '').strip()}\nDoctor Verbally Confirmed Proof: {proof}".strip()

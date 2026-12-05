@@ -11,13 +11,13 @@ export type Proof = {
 }
 
 export const encounter = {
-  id: 'OPD-104',
+  id: 'IPD-104',
   patient: 'Ramesh Shetty',
   age: 52,
   sex: 'M',
   insurer: 'Star Health',
   policy: 'SH-KA-2291-7741',
-  clinic: 'CoastalCare OPD · Mangaluru',
+  clinic: 'CoastalCare Hospital · Mangaluru',
   doctor: 'Dr. Arvind Kamath',
   bill: 26500,
 }
@@ -55,23 +55,23 @@ export const queue = [
   { id: 'OPD-101', name: 'Lakshmi Rao', insurer: 'HDFC ERGO', reason: 'Knee pain, locking', status: 'Signed' as const },
   { id: 'OPD-102', name: 'Mohammed Irfan', insurer: 'New India Assurance', reason: 'Diabetes review', status: 'With doctor' as const },
   { id: 'OPD-103', name: 'Anita Pai', insurer: 'ICICI Lombard', reason: 'Lower back pain', status: 'Waiting' as const },
-  { id: 'OPD-104', name: 'Ramesh Shetty', insurer: 'Star Health', reason: 'Fever × 4 days', status: 'Checking in' as const },
+  { id: 'IPD-104', name: 'Ramesh Shetty', insurer: 'Star Health', reason: 'Fever × 4 days', status: 'Checking in' as const },
 ]
 
 export const intakeScript: Array<{ who: 'agent' | 'patient'; text: string }> = [
-  { who: 'agent', text: 'Namaste! Before we begin, do you agree to this conversation being recorded for your doctor, as per the DPDP Act?' },
-  { who: 'patient', text: 'Haan, I agree.' },
-  { who: 'agent', text: 'Thank you. What brings you in today?' },
-  { who: 'patient', text: 'Bukhar hai, four days se. Body pain and headache bahut hai.' },
-  { who: 'agent', text: 'Do you have any known drug allergies?' },
-  { who: 'patient', text: 'No allergies reported, sir.' },
+  { who: 'agent', text: 'ClinicaVoice Ward Copilot ready. Confirm patient DPDP consent and dictate the admission summary.' },
+  { who: 'patient', text: 'DPDP consent logged. Admitting Ramesh Shetty, 52 male, semi-private ward, Star Health cashless.' },
+  { who: 'agent', text: 'Got it. State chief complaint, duration, and any preliminary lab counts.' },
+  { who: 'patient', text: 'High fever for 4 days with severe headache and myalgia. Outside CBC shows platelets 74,000, suspected dengue.' },
+  { who: 'agent', text: 'Any known drug allergies or comorbidity notes?' },
+  { who: 'patient', text: 'No known drug allergies. Admit for IV Ringer Lactate and platelet monitoring.' },
 ]
 
 export const intakeFields = [
   { label: 'DPDP consent', value: 'Verbal consent logged · 10:42 AM', after: 2 },
-  { label: 'Chief complaint', value: 'High fever, body ache, headache', after: 4 },
-  { label: 'Duration', value: '4 days', after: 4 },
-  { label: 'Allergies', value: 'Penicillin', after: 6 },
+  { label: 'Admitting complaint', value: 'High fever × 4d, headache, myalgia', after: 4 },
+  { label: 'Duration / Ward', value: '4 days · Semi-Private Ward', after: 4 },
+  { label: 'Allergies', value: 'None reported', after: 6 },
 ]
 
 export const sampleDictation =

@@ -33,22 +33,26 @@ function Stage({ children, className }: { children: ReactNode; className?: strin
 
 const deviceShadow: CSSProperties = { boxShadow: '0 40px 80px -30px rgba(4,54,59,.85), inset 0 2px 0 rgba(255,255,255,.9)' }
 
-/** Patient kiosk: tablet with a glossy voice orb and live transcript. */
+/** Ward / TPA admission voice console: RMO or TPA clerk dictates 20s admission summary. */
 export function KioskScene() {
   return (
     <Stage>
-      <div className="absolute left-1/2 top-1/2 h-[320px] w-[248px] -translate-x-1/2 -translate-y-1/2 rounded-[36px] bg-gradient-to-b from-white to-pearl p-3" style={deviceShadow}>
-        <div className="flex h-full flex-col items-center rounded-[26px] bg-gradient-to-b from-teal-50 to-white px-4 pt-4">
+      <div className="absolute left-1/2 top-1/2 h-[320px] w-[264px] -translate-x-1/2 -translate-y-1/2 rounded-[32px] bg-gradient-to-b from-white to-pearl p-3" style={deviceShadow}>
+        <div className="flex h-full flex-col items-center rounded-[24px] bg-gradient-to-b from-teal-50 to-white px-4 pt-4">
           <div className="flex w-full items-center justify-between text-[11px] font-semibold text-teal-800">
             <span className="flex items-center gap-1">
-              <PlusMark className="size-3.5" /> Kiosk
+              <PlusMark className="size-3.5" /> RMO / TPA Desk
             </span>
-            <span className="rounded-full bg-teal-100 px-2 py-0.5">Hindi</span>
+            <span className="rounded-full bg-teal-100 px-2 py-0.5">20s Voice</span>
           </div>
-          <VoiceOrb size={112} className="mt-5" />
-          <div className="mt-6 w-full space-y-2">
-            <div className="w-[85%] rounded-2xl rounded-tl-md bg-white px-3 py-2 text-[11px] leading-snug text-teal-900 shadow-sm">Do you consent to recording?</div>
-            <div className="ml-auto w-[70%] rounded-2xl rounded-tr-md bg-teal-700 px-3 py-2 text-[11px] leading-snug text-white">Haan, I agree.</div>
+          <VoiceOrb size={102} className="mt-4" />
+          <div className="mt-5 w-full space-y-2">
+            <div className="ml-auto w-[92%] rounded-2xl rounded-tr-md bg-teal-700 px-3 py-2 text-[10.5px] leading-snug text-white">
+              &ldquo;Admitting Ramesh Shetty, 52M, fever × 4d, suspected dengue, Star Health cashless.&rdquo;
+            </div>
+            <div className="w-[88%] rounded-2xl rounded-tl-md bg-white px-3 py-2 text-[10.5px] leading-snug text-teal-900 shadow-sm">
+              ICD-10 A90 mapped · 2 proofs flagged missing.
+            </div>
           </div>
         </div>
       </div>
@@ -61,8 +65,8 @@ export function KioskScene() {
         </div>
       </div>
       <div className="absolute bottom-8 right-0 animate-float rounded-2xl bg-white px-4 py-3 shadow-soft" style={{ animationDelay: '1.2s' }}>
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">Chief complaint</div>
-        <div className="text-sm font-semibold text-teal-950">Fever × 4 days</div>
+        <div className="text-[10px] font-semibold uppercase tracking-wider text-muted">IPD-104 · Star Health</div>
+        <div className="text-sm font-semibold text-teal-950">₹26,500 Pre-Auth</div>
       </div>
       <Seal value="4" label="languages" className="absolute bottom-4 left-4 size-20 animate-float" />
       <PlusMark className="absolute right-6 top-2 size-14 animate-float-slow drop-shadow-[0_12px_20px_rgba(4,54,59,.35)]" />

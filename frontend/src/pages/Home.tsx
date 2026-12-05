@@ -71,31 +71,30 @@ function SlideSpeak({ active }: { active: boolean }) {
     <div className="absolute inset-0 bg-teal-banner">
       <Rings className="absolute -left-56 top-1/2 size-[820px] -translate-y-1/2 animate-spin-slow" />
       <Rings className="absolute -right-32 -top-40 size-[560px] opacity-70" />
-      <div className="relative mx-auto grid h-full max-w-7xl items-center gap-4 px-5 pt-10 lg:grid-cols-[1.05fr_1fr] lg:px-8">
+      <div className="relative mx-auto grid h-full max-w-7xl items-center gap-4 px-5 pt-10 lg:grid-cols-[1.08fr_0.92fr] lg:px-8">
         <div className="max-w-2xl text-white">
           <div className="animate-rise" style={{ animationDelay: '.1s' }}>
             <Pill tone="white" className="backdrop-blur">
-              <span className="size-1.5 rounded-full bg-teal-200" /> Voice AI for Indian OPDs & cashless desks
+              <span className="size-1.5 rounded-full bg-teal-200" /> Voice AI for Indian Hospital TPA &amp; Cashless Desks
             </Pill>
           </div>
-          <h1 className="mt-6 font-display leading-[0.86] tracking-tight" style={{ fontSize: 'clamp(64px, 9vw, 128px)' }}>
+          <h1 className="mt-5 font-display leading-[0.94] tracking-tight" style={{ fontSize: 'clamp(44px, 5.4vw, 76px)' }}>
             <span className="relative block animate-rise" style={{ animationDelay: '.2s' }}>
-              Speak
-              <PlusMark className="absolute -top-[0.08em] left-[2.55em] size-[0.62em] drop-shadow-[0_10px_20px_rgba(0,0,0,.25)]" />
+              Voice AI for Hospital
             </span>
-            <span className="block animate-rise pl-[0.9em]" style={{ animationDelay: '.32s' }}>
-              Sign
+            <span className="block animate-rise text-teal-100" style={{ animationDelay: '.32s' }}>
+              TPA &amp; Cashless Desks
             </span>
           </h1>
           <div className="mt-5 animate-rise" style={{ animationDelay: '.42s' }}>
-            <span className="inline-block rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-teal-900">Intake · SOAP notes · TPA pre-auth</span>
+            <span className="inline-block rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-teal-900">20-sec dictation · ABDM SOAP · Cashless Pre-Auth</span>
           </div>
-          <p className="mt-6 max-w-lg animate-rise text-lg leading-relaxed text-teal-50/90" style={{ animationDelay: '.5s' }}>
-            Patients speak their symptoms. Doctors dictate for 20 seconds. ClinicaVoice writes the ABDM-ready note and stops cashless claims from being deducted.
+          <p className="mt-5 max-w-lg animate-rise text-lg leading-relaxed text-teal-50/90" style={{ animationDelay: '.5s' }}>
+            Duty doctors or TPA coordinators dictate for 20 seconds. ClinicaVoice builds the ABDM-ready pre-auth packet and stops cashless claims from being deducted.
           </p>
-          <div className="mt-9 flex animate-rise flex-wrap gap-3" style={{ animationDelay: '.6s' }}>
+          <div className="mt-8 flex animate-rise flex-wrap gap-3" style={{ animationDelay: '.6s' }}>
             <LinkButton href="#/app" variant="white" size="lg">
-              <Icon name="mic" /> Start live walkthrough
+              <Icon name="mic" /> Open TPA workspace
             </LinkButton>
             <LinkButton href="#how" variant="glass" size="lg">
               How it works
@@ -126,7 +125,7 @@ function PacketBox() {
             <div className="mt-2 font-display text-[54px] leading-none tracking-tight text-teal-800">preauth</div>
             <div className="mt-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">Cashless pre-auth & DPDP audit packet</div>
             <div className="mt-1 text-[11px] text-muted">
-              {encounter.id} · {encounter.insurer} · FHIR R4 bundle
+              {encounter.id} · {encounter.insurer} Cashless Pre-Auth · FHIR R4 bundle
             </div>
             <div className="mt-6 flex items-end justify-between">
               <div className="space-y-1.5">
@@ -280,7 +279,7 @@ function Hero() {
 function Stats() {
   const stats = [
     { v: '10–18%', l: 'of insured revenue lost to TPA deductions today' },
-    { v: '20 sec', l: 'of doctor dictation per OPD consult' },
+    { v: '20 sec', l: 'of RMO or TPA dictation per IPD admission' },
     { v: '45→95%', l: 'claim readiness once missing proofs are added' },
     { v: '4', l: 'languages: English, Hindi, Kannada, Malayalam' },
   ]
@@ -312,14 +311,24 @@ function Problem() {
   return (
     <section className="bg-plus-pattern px-5 py-28 lg:px-8">
       <div className="mx-auto grid max-w-6xl gap-14 lg:grid-cols-[1fr_1.2fr] lg:items-center">
-        <Heading kicker="The problem" sub="Tier-2 and Tier-3 clinics lose revenue and doctor time to the same two gaps, every single day.">
+        <Heading kicker="The problem" sub="Nursing homes and hospitals lose revenue and discharge hours to the same two TPA bottlenecks every single day.">
           Two small gaps<span className="font-sans">.</span> <span className="text-gradient">One big leak</span>
           <span className="font-sans">.</span>
         </Heading>
         <div className="grid gap-5">
           {[
-            { icon: 'doc', title: 'Nobody fills long forms', body: 'Patients will not type long digital intake forms, and doctors will not click through 15 EHR screens in a 5-minute OPD consult.', tag: 'Hours lost per day' },
-            { icon: 'card', title: 'One missing proof, one deducted claim', body: 'TPAs reject or deduct cashless claims weeks later when baseline vitals, an NS1 lab report or physiotherapy history is missing.', tag: '10–18% revenue lost' },
+            {
+              icon: 'doc',
+              title: 'Doctors hate 6-page TPA forms',
+              body: 'Busy duty doctors write 2-line admission slips, leaving TPA clerks to chase them for missing clinical justifications while discharges stall for hours.',
+              tag: 'Discharges stalled',
+            },
+            {
+              icon: 'card',
+              title: 'One missing proof, one deducted claim',
+              body: 'TPAs reject or deduct cashless claims weeks later when baseline vitals, an NS1 lab report or physiotherapy history is missing.',
+              tag: '10–18% revenue lost',
+            },
           ].map((p, i) => (
             <div key={p.title} className="reveal flex gap-5 rounded-[26px] bg-white p-6 shadow-card ring-1 ring-teal-100" style={{ transitionDelay: `${i * 120}ms` }}>
               <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-teal-500 to-teal-800 text-white shadow-glow">
@@ -344,33 +353,33 @@ function HowItWorks() {
   const steps = [
     {
       n: '01',
-      where: 'Waiting room · Patient',
-      title: 'Patient speaks, no typing',
-      body: 'At a kiosk or via QR code, patients talk naturally. The voice agent records verbal DPDP consent, chief complaint, duration and allergies, and the doctor screen updates live.',
-      points: ['English, Hindi, Kannada & Malayalam', 'Noise filter for busy waiting rooms', 'Phone & ID numbers redacted'],
+      where: 'Admission / Ward · Doctor or TPA Desk',
+      title: '20-second voice dictation',
+      body: 'Duty doctor or TPA coordinator speaks case summary, vitals, and insurer name in English, Hindi, Kannada, or Malayalam.',
+      points: ['English, Hindi, Kannada & Malayalam', 'Ward & casualty background noise filtered', 'Phone & Aadhaar numbers redacted'],
       scene: <KioskScene />,
     },
     {
       n: '02',
-      where: 'Consult room · Doctor',
-      title: 'Doctor dictates 20 seconds',
-      body: 'Spoken findings become an ABDM / FHIR-ready SOAP note with ICD-10-CM codes. Vitals that were never said are flagged, and prescriptions stay locked until approval.',
-      points: ['Voice call or Chrome mic dictation', 'Schema-enforced, no invented data', 'Pre-visit triage card on screen'],
+      where: 'AI Structuring · AWS Bedrock',
+      title: 'ABDM / FHIR R4 & ICD-10-CM',
+      body: 'Transcript converts into a structured clinical note; unstated vitals or labs are flagged MISSING, never guessed.',
+      points: ['Live Hey Koala voice or browser mic', 'ICD-10-CM & NHCX-aligned JSON', 'Prescriptions locked until doctor sign-off'],
       scene: <ScribeScene />,
     },
     {
       n: '03',
-      where: 'Billing · TPA desk',
-      title: 'Claim checked before it goes',
-      body: "The note is audited against the insurer's checklist with the rupee amount at risk. Add the missing proof by voice, addendum or quick macro, then sign off.",
-      points: ['Readiness score & denial risk', 'Printable pre-auth & DPDP packet', 'ABDM FHIR R4 bundle export'],
+      where: 'Billing · TPA Desk',
+      title: 'Claim checked before submission',
+      body: 'Audited against Star Health, HDFC ERGO, and New India checklists with rupee value at risk; add missing proof by voice/macro and export.',
+      points: ['Readiness score & room-rent cap alert', 'Printable A4 Pre-Auth & DPDP PDF packet', 'ABDM / NHCX FHIR R4 bundle export'],
       scene: <ClaimScene />,
     },
   ]
   return (
     <section id="how" className="px-5 pb-28 lg:px-8">
-      <Heading center kicker="How it works" sub="From the waiting room to the insurance desk, ClinicaVoice runs as one continuous voice workflow.">
-        Three steps<span className="font-sans">,</span> <span className="text-gradient">one conversation</span>
+      <Heading center kicker="How it works" sub="From the hospital admission desk to insurer pre-auth approval, built for RMOs and TPA coordinators.">
+        Three steps<span className="font-sans">,</span> <span className="text-gradient">one cashless workflow</span>
       </Heading>
       <div className="mx-auto mt-16 max-w-7xl space-y-8">
         {steps.map((s, i) => {
@@ -410,11 +419,11 @@ function HowItWorks() {
 }
 
 function Languages() {
-  const words = ['Hello', 'Namaste', 'Namaskara', 'Namaskaram', 'Speak naturally', 'No typing needed']
+  const words = ['English', 'Hindi', 'Kannada', 'Malayalam', '20-sec dictation', 'Zero 6-page TPA forms']
   return (
     <div className="overflow-hidden border-y border-teal-100 bg-teal-50 py-7">
       <div className="flex w-max animate-marquee items-center gap-10 whitespace-nowrap">
-        {[...words, ...words].map((w, i) => (
+        {words.map((w, i) => (
           <span key={i} className="flex items-center gap-10 font-display text-4xl text-teal-800 sm:text-5xl">
             {w}
             <PlusMark className="size-8" />
@@ -439,7 +448,7 @@ function ClaimCheck() {
     <section id="claim-check" className="bg-plus-pattern px-5 py-28 lg:px-8">
       <div className="mx-auto grid max-w-6xl gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
         <div>
-          <Heading kicker="Try it live" sub="A real OPD scenario. The note is missing two proofs Star Health needs. Add them and watch the claim become ready.">
+          <Heading kicker="Try it live" sub="A real IPD admission scenario. The note is missing two proofs Star Health needs. Add them and watch the claim become ready.">
             From risky to <span className="text-gradient">ready</span>
           </Heading>
           <div className="reveal mt-8 flex items-center gap-4 rounded-[22px] bg-white p-5 shadow-card ring-1 ring-teal-100">
@@ -450,7 +459,7 @@ function ClaimCheck() {
                 {encounter.sex}
               </div>
               <div className="text-sm text-muted">
-                {encounter.id} · {encounter.insurer} cashless · suspected dengue
+                {encounter.id} · {encounter.insurer} Cashless Pre-Auth · suspected dengue
               </div>
             </div>
             <button onClick={reset} className="grid size-10 place-items-center rounded-full text-muted hover:bg-teal-50 hover:text-teal-900" aria-label="Reset example">
@@ -571,13 +580,38 @@ function Safety() {
 
 function Pricing() {
   const plans = [
-    { slug: 'starter', name: 'Clinic Starter', price: '₹999', unit: 'per doctor / month', desc: 'For solo practices and small OPDs', features: ['Patient voice intake, 4 languages', 'Ambient scribe & SOAP notes', 'ICD-10-CM coding', 'DPDP consent log'] },
-    { slug: 'pro', name: 'Hospital TPA Pro', price: '₹9,999', unit: 'per hospital / month', desc: 'For nursing homes & multi-specialty hospitals', features: ['Everything in Clinic Starter', 'Cashless pre-auth readiness audits', 'Star Health, HDFC ERGO, New India rules', 'Pre-auth packet & FHIR R4 export'], featured: true },
+    {
+      slug: 'starter',
+      name: 'Nursing Home Starter',
+      price: '₹4,999',
+      unit: 'per hospital / month',
+      desc: 'Up to 30 beds · built for cashless nursing homes',
+      features: [
+        '20-sec voice-to-pre-auth dictation',
+        'ICD-10-CM coding & SOAP notes',
+        'Star Health, HDFC ERGO & New India checklists',
+        'DPDP consent & physician sign-off log',
+      ],
+    },
+    {
+      slug: 'pro',
+      name: 'Hospital TPA Pro',
+      price: '₹9,999',
+      unit: 'per hospital / month',
+      desc: '30–200 beds · full RMO & cashless TPA suite',
+      features: [
+        'Unlimited RMOs & TPA coordinators',
+        'Custom hospital query rulebooks',
+        'ABDM / NHCX FHIR R4 packet & A4 PDF export',
+        'Room-rent cap alerts',
+      ],
+      featured: true,
+    },
   ]
   return (
     <section id="pricing" className="px-5 py-28 lg:px-8">
-      <Heading center kicker="Pricing" sub="One prevented claim deduction usually covers the whole month.">
-        Simple<span className="font-sans">,</span> transparent plans
+      <Heading center kicker="Pricing" sub="Saving even one ₹26,500 claim pays for months of ClinicaVoice. Patients pay ₹0.">
+        Simple<span className="font-sans">,</span> hospital-ready plans
       </Heading>
       <div className="mx-auto mt-14 grid max-w-4xl gap-6 md:grid-cols-2">
         {plans.map((p) => (
@@ -616,11 +650,11 @@ function Pricing() {
 
 function Faq() {
   const faqs = [
-    { q: 'Does ClinicaVoice prescribe or diagnose on its own?', a: 'No. It is assistive only. It drafts the SOAP note and suggests ICD-10 codes, but prescriptions and the final note lock only after the attending physician approves and signs off.' },
-    { q: 'Which languages can patients speak?', a: "English, Hindi, Kannada and Malayalam. Speech recognition uses noise filtering tuned for busy Indian waiting rooms, so background chatter doesn't end up in the record." },
-    { q: 'Which insurers and TPAs does the claim check cover?', a: 'Notes are audited against pre-auth checklists for insurers like Star Health, HDFC ERGO, New India Assurance and ICICI Lombard, covering items such as baseline vitals, NS1 lab attachments and conservative-therapy history.' },
-    { q: 'Does ClinicaVoice work in noisy Indian OPDs?', a: 'Yes. Voice capture runs with crowd-filtering noise suppression tuned for waiting rooms, and supports English, Hindi, Kannada, and Malayalam speech recognition.' },
-    { q: 'How is patient data protected?', a: 'Verbal DPDP consent is logged first. Phone and ID-like numbers are redacted before inference, secrets stay on the server, protected endpoints reject unauthenticated calls, and CORS is restricted to the ClinicaVoice domain.' },
+    { q: 'Does ClinicaVoice prescribe or diagnose on its own?', a: 'No. It is strictly assistive. It structures the admission SOAP note and maps ICD-10-CM codes, while prescriptions and the pre-auth packet lock only after the attending physician approves and signs off.' },
+    { q: 'Which languages can doctors & TPA staff dictate in?', a: 'English, Hindi, Kannada, and Malayalam. Duty doctors and TPA coordinators can dictate naturally across Indian languages with zero 6-page form typing.' },
+    { q: 'Which insurers and TPAs does the claim check cover?', a: 'Cases are audited against pre-auth checklists for Star Health, HDFC ERGO, New India Assurance, and ICICI Lombard — verifying baseline vitals, NS1/CBC lab attachments, room-rent caps, and physiotherapy history.' },
+    { q: 'Does ClinicaVoice work in busy hospital wards and billing desks?', a: 'Yes. Voice capture runs with active background-noise suppression tuned for busy hospital wards, casualty desks, and TPA counters.' },
+    { q: 'How is patient data protected?', a: 'DPDP Act 2023 consent is logged first, phone and Aadhaar numbers are redacted before clinical LLM inference, all data is isolated by hospital ID in PostgreSQL, and doctor sign-off spans are tracked via Zespan.' },
   ]
   const [open, setOpen] = useState(0)
   return (
@@ -662,17 +696,17 @@ function Cta() {
         <img src="/images/capsule.webp" alt="" loading="lazy" className="absolute -right-16 -top-10 hidden w-72 animate-float-slow lg:block" style={{ maskImage: 'radial-gradient(closest-side, #000 55%, transparent)', WebkitMaskImage: 'radial-gradient(closest-side, #000 55%, transparent)' }} />
         <div className="relative">
           <h2 className="font-display leading-[0.95] tracking-tight" style={{ fontSize: 'clamp(48px, 7vw, 96px)' }}>
-            Give your OPD
-            <br />a voice
+            Stop losing revenue
+            <br />to missing TPA proof
             <PlusMark className="ml-3 inline-block size-[0.6em] -translate-y-[0.5em]" />
           </h2>
-          <p className="mx-auto mt-5 max-w-lg text-lg text-teal-50/90">Run the full walkthrough, from patient intake to a signed pre-auth packet, in under two minutes.</p>
+          <p className="mx-auto mt-5 max-w-lg text-lg text-teal-50/90">Run a complete IPD cashless pre-auth walkthrough — from 20-second RMO dictation to a doctor-signed FHIR R4 &amp; A4 PDF packet.</p>
           <div className="mt-9 flex flex-wrap justify-center gap-3">
             <LinkButton href="#/app" variant="white" size="lg">
-              <Icon name="mic" /> Start live walkthrough
+              <Icon name="mic" /> Open TPA workspace
             </LinkButton>
             <LinkButton href="#pricing" variant="glass" size="lg">
-              View pricing
+              View hospital plans
             </LinkButton>
           </div>
         </div>
@@ -687,7 +721,7 @@ function Footer() {
     <footer className="bg-teal-950 px-5 py-12 text-teal-100 lg:px-8">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-6">
         <Logo light />
-        <p className="text-sm">Built for Indian Tier-2 &amp; Tier-3 clinics · DPDP Act 2023 · ABDM FHIR R4</p>
+        <p className="text-sm">Built for Indian Nursing Homes &amp; Hospital TPA Desks · DPDP Act 2023 · ABDM / NHCX FHIR R4</p>
         <div className="flex flex-wrap items-center gap-5 text-sm">
           <a href="/privacy" className="hover:text-white underline-offset-4 hover:underline">
             Privacy Policy

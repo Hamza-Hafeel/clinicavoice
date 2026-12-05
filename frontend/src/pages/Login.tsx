@@ -163,14 +163,14 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
                     )}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-teal-950">Clinic Starter</span>
-                      <span className="text-xs font-bold text-teal-800">₹999/doc</span>
+                      <span className="text-sm font-bold text-teal-950">Nursing Home</span>
+                      <span className="text-xs font-bold text-teal-800">₹4,999/mo</span>
                     </div>
-                    <p className="mt-1 text-xs text-muted">Solo clinics &amp; self-pay OPDs</p>
+                    <p className="mt-1 text-xs text-muted">Up to 30 beds · Cashless nursing homes</p>
                     <ul className="mt-2.5 space-y-1 text-[11px] text-teal-900">
-                      <li>• Voice intake (4 languages)</li>
-                      <li>• Ambient SOAP notes &amp; Rx</li>
-                      <li>• Self-Pay cash OPD billing</li>
+                      <li>• 20-sec voice-to-pre-auth</li>
+                      <li>• ICD-10 coding &amp; SOAP notes</li>
+                      <li>• Star, HDFC &amp; New India rules</li>
                     </ul>
                   </button>
 
@@ -188,11 +188,11 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
                       <span className="text-sm font-bold text-teal-950">Hospital TPA Pro</span>
                       <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">₹9,999/mo</span>
                     </div>
-                    <p className="mt-1 text-xs text-muted">Multi-specialty &amp; cashless TPAs</p>
+                    <p className="mt-1 text-xs text-muted">30–200 beds · Multi-desk RMOs &amp; TPAs</p>
                     <ul className="mt-2.5 space-y-1 text-[11px] text-teal-900">
-                      <li>• Everything in Clinic Starter</li>
-                      <li>• Cashless TPA pre-auth audits</li>
-                      <li>• Multi-staff invites &amp; FHIR R4</li>
+                      <li>• Unlimited RMOs &amp; TPA staff</li>
+                      <li>• Room-rent cap &amp; custom rulebooks</li>
+                      <li>• NHCX FHIR R4 &amp; A4 PDF export</li>
                     </ul>
                   </button>
                 </div>
@@ -201,11 +201,11 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
               <div className="space-y-3 border-t border-teal-100 pt-3">
                 <div className="text-xs font-semibold text-teal-950">2. Facility Details</div>
                 <label className="block text-xs font-semibold text-teal-950">
-                  {plan === 'starter' ? 'Clinic Name' : 'Hospital / Nursing Home Name'}
+                  {plan === 'starter' ? 'Nursing Home Name' : 'Hospital Name'}
                   <input
                     value={clinicName}
                     onChange={(e) => setClinicName(e.target.value)}
-                    placeholder={plan === 'starter' ? 'e.g. Kamath Eye Clinic' : 'e.g. Father Muller Hospital'}
+                    placeholder={plan === 'starter' ? 'e.g. Karkala Nursing Home' : 'e.g. Father Muller Hospital'}
                     className={field}
                   />
                 </label>
@@ -244,7 +244,7 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
                 {saving
                   ? 'Provisioning workspace…'
                   : plan === 'starter'
-                  ? 'Launch Clinic Starter (14-Day Trial)'
+                  ? 'Launch Nursing Home Plan (14-Day Trial)'
                   : 'Launch Hospital TPA Pro (14-Day Trial)'}
               </Button>
             </div>
@@ -259,7 +259,7 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
               </a>
 
               <p className="text-center text-xs leading-relaxed text-muted">
-                First-time clinics &amp; hospitals choose <strong>Clinic Starter</strong> or <strong>Hospital TPA Pro</strong> right after sign-in.
+                First-time hospitals choose <strong>Nursing Home Starter</strong> or <strong>Hospital TPA Pro</strong> right after sign-in.
               </p>
 
               <div className="relative py-2">

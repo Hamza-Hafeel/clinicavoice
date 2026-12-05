@@ -23,7 +23,7 @@ SEED_CLINICS = [
         "default_language": "en-IN",
         "attending_doctor": "Dr. Arvind Kamath",
         "billing_officer": "Priya Nair",
-        "reception_desk": "OPD Reception 1",
+        "reception_desk": "TPA Desk 1",
     },
     {
         "id": "yenepoya-ortho",
@@ -32,14 +32,14 @@ SEED_CLINICS = [
         "default_language": "kn-IN",
         "attending_doctor": "Dr. Sneha Rao",
         "billing_officer": "Karthik Hegde",
-        "reception_desk": "Ortho Kiosk",
+        "reception_desk": "Ortho TPA Desk",
     },
 ]
 
 ENCOUNTER_CLINIC_MAP = {
-    "OPD-104": "coastalcare",
-    "OPD-105": "yenepoya-ortho",
-    "OPD-106": "coastalcare",
+    "IPD-104": "coastalcare",
+    "IPD-105": "yenepoya-ortho",
+    "IPD-106": "coastalcare",
 }
 
 
@@ -147,6 +147,23 @@ def init_db() -> None:
                         cl["billing_officer"],
                         cl["reception_desk"],
                     ),
+                )
+
+        # Migrate legacy OPD-104/105/106 demo baseline IDs cleanly to IPD-104/105/106
+        has_legacy_opd = c.execute("SELECT 1 FROM encounters WHERE id = 'OPD-104'").fetchone()
+        has_ipd_seed = c.execute("SELECT 1 FROM encounters WHERE id = 'IPD-104'").fetchone()
+        if has_legacy_opd and not has_ipd_seed:
+            c.execute("DELETE FROM encounters WHERE id IN ('OPD-104', 'OPD-105', 'OPD-106')")
+            for enc in get_seed_encounters():
+                cid = ENCOUNTER_CLINIC_MAP.get(enc["id"], "coastalcare")
+                enc["clinic_id"] = cid
+                c.execute(
+                    """
+                    INSERT INTO encounters (id, clinic_id, data_json, updated_at)
+                    VALUES (%s, %s, %s::jsonb, %s)
+                    ON CONFLICT (id) DO NOTHING
+                    """,
+                    (enc["id"], cid, json.dumps(enc), enc["updated_at"]),
                 )
 
         existing_enc = c.execute("SELECT COUNT(*) AS cnt FROM encounters").fetchone()["cnt"]
@@ -274,12 +291,12 @@ def next_encounter_id() -> str:
         max_num = 103
         for r in rows:
             eid = str(r["id"])
-            if eid.startswith("OPD-"):
+            if eid.startswith(("IPD-", "OPD-")):
                 try:
                     max_num = max(max_num, int(eid.split("-", 1)[1]))
                 except ValueError:
                     pass
-        return f"OPD-{max_num + 1}"
+        return f"IPD-{max_num + 1}"
 
 
 def insert_trace(trace: dict[str, Any], clinic_id: str | None = None) -> None:

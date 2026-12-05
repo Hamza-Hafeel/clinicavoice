@@ -41,9 +41,9 @@ export function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
               <section>
                 <h2 className="text-base font-semibold text-teal-950">1. Overview &amp; Data Controller</h2>
                 <p className="mt-1.5">
-                  ClinicaVoice (&ldquo;we&rdquo;, &ldquo;our&rdquo;) provides voice-first OPD pre-triage, ambient clinical scribing,
-                  and cashless insurance pre-authorization readiness workflows for healthcare clinics and hospitals across India.
-                  Each participating clinic acts as the Data Fiduciary under the Digital Personal Data Protection (DPDP) Act, 2023.
+                  ClinicaVoice (&ldquo;we&rdquo;, &ldquo;our&rdquo;) provides voice-first hospital admission scribing,
+                  ABDM/NHCX clinical structuring, and cashless insurance pre-authorization readiness workflows for nursing homes and hospitals across India.
+                  Each participating hospital acts as the Data Fiduciary under the Digital Personal Data Protection (DPDP) Act, 2023.
                 </p>
               </section>
 

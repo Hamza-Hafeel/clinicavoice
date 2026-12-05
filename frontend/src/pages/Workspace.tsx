@@ -36,18 +36,18 @@ import {
 type Step = 0 | 1 | 2
 
 const SAMPLE_DICTATIONS: Record<string, string> = {
-  'OPD-104':
-    '54-year-old male Ramesh Shetty presenting with 4 days high fever, myalgia and persistent vomiting. Outside card shows platelets 74,000. Plan to admit under Star Health cashless for IV Ringer Lactate, antipyretics, and 12-hourly platelet monitoring.',
-  'OPD-105':
-    '62F Lakshmi Alva with 3 months right knee pain and mechanical locking. MRI done yesterday shows Grade 3 medial meniscus tear. Schedule arthroscopic partial meniscectomy under HDFC Ergo cashless.',
-  'OPD-106':
+  'IPD-104':
+    '52-year-old male Ramesh Shetty presenting with 4 days high fever, myalgia and severe headache. Outside card shows platelets 74,000. Admit to semi-private ward under Star Health cashless for IV Ringer Lactate, antipyretics, and 12-hourly platelet monitoring.',
+  'IPD-105':
+    '62F Lakshmi Alva with 3 months right knee pain and mechanical locking. MRI done yesterday shows Grade 3 medial meniscus tear. Schedule arthroscopic partial meniscectomy in Private AC Room under HDFC Ergo cashless.',
+  'IPD-106':
     '34F Kavita Nair, acute RIF tenderness with positive rebound. BP 118/76, HR 98, Temp 100.8F. WBC 14,200 and USG Abdomen confirms acute non-compressible appendix 9mm. Emergency lap appendicectomy planned under New India Assurance cashless.',
 }
 
 const QUICK_MACROS: Record<string, string> = {
-  'OPD-104':
+  'IPD-104':
     'Baseline vitals recorded: BP 102/70 mmHg, Pulse 98/min, Temp 101.6F, SpO2 98% RA. Both Positive NS1 Antigen report and formal CBC lab report (platelets 74,000/cumm) from treating hospital lab attached.',
-  'OPD-105':
+  'IPD-105':
     'Patient completed 8 weeks supervised physiotherapy and oral NSAIDs with persistent locking. Positive McMurray test; pre-op vitals BP 124/78, HR 76.',
 }
 
@@ -90,7 +90,7 @@ export default function Workspace() {
   const [activeClinicId, setActiveClinicId] = useState('coastalcare')
   const [staffRole, setStaffRole] = useState<StaffRole>('doctor')
   const [encounters, setEncounters] = useState<Encounter[]>([])
-  const [selectedId, setSelectedId] = useState('OPD-104')
+  const [selectedId, setSelectedId] = useState('IPD-104')
   const [traces, setTraces] = useState<TraceEvent[]>([])
   const [totalAtRisk, setTotalAtRisk] = useState(0)
   const [health, setHealth] = useState<HealthState | null>(null)
@@ -384,7 +384,7 @@ export default function Workspace() {
     const text =
       dictation.trim() ||
       SAMPLE_DICTATIONS[activeEnc.id] ||
-      `${activeEnc.patient_name} (${activeEnc.age_sex}) evaluated in OPD. Baseline vitals stable; conservative management and follow-up advised.`
+      `${activeEnc.patient_name} (${activeEnc.age_sex}) admitted for inpatient care. Baseline vitals recorded; management plan documented.`
     if (!dictation.trim()) setDictation(text)
     setSoapState('loading')
     try {
@@ -555,7 +555,7 @@ export default function Workspace() {
   }
 
   const resetAll = async () => {
-    if (activeEnc && ['OPD-104', 'OPD-105', 'OPD-106'].includes(activeEnc.id)) {
+    if (activeEnc && ['IPD-104', 'IPD-105', 'IPD-106'].includes(activeEnc.id)) {
       try {
         await resetEncounter(activeEnc.id, activeClinicId, staffRole)
         await refreshAll()
@@ -649,8 +649,8 @@ export default function Workspace() {
     .toUpperCase()
 
   const stepTabs = [
-    { label: '1. Intake' },
-    { label: '2. Consultation & Rx' },
+    { label: '1. Admission Voice' },
+    { label: '2. SOAP & Rx' },
     { label: selfPay ? '3. Billing & Sign-off' : '3. TPA & Sign-off' },
   ]
 
@@ -685,7 +685,7 @@ export default function Workspace() {
               onClick={() => setPlanModalOpen(true)}
               className="rounded bg-white/15 px-1.5 py-0.5 font-semibold text-white hover:bg-white/25"
             >
-              {activeClinic.plan === 'starter' ? 'Starter · Upgrade' : 'Hospital Pro'}
+              {activeClinic.plan === 'starter' ? 'Nursing Home' : 'Hospital Pro'}
             </button>
           </div>
         </div>
@@ -721,12 +721,12 @@ export default function Workspace() {
 
       {/* Patient Queue */}
       <div className="mt-6 flex items-center justify-between px-1">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-200">Today&apos;s OPD ({encounters.length})</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-200">Admissions ({encounters.length})</span>
         <button
           onClick={() => setNewPatientOpen(true)}
           className="rounded-md bg-teal-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-teal-400"
         >
-          + Patient
+          + Admit
         </button>
       </div>
 
@@ -961,10 +961,10 @@ export default function Workspace() {
             </div>
             <h1 className="mt-4 font-display text-3xl text-teal-950">{activeClinic.name}</h1>
             <p className="mt-2 text-sm text-muted">
-              No patients queued yet. Check in a patient to start intake, consultation notes, and billing.
+              No admissions queued yet. Add an IPD admission to start 20-second voice dictation and cashless pre-auth auditing.
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
-              <Button onClick={() => setNewPatientOpen(true)}>+ Check In First Patient</Button>
+              <Button onClick={() => setNewPatientOpen(true)}>+ Admit First Patient</Button>
               {isGoogleAuthed && staffRole === 'doctor' && (
                 <Button variant="outline" onClick={() => setInviteOpen(true)}>
                   + Invite Staff
@@ -978,7 +978,7 @@ export default function Workspace() {
           <div className="grid gap-6 xl:grid-cols-[1.15fr_1fr]">
             <Card className="p-6">
               <CardHeader
-                title="Voice Check-in"
+                title="20-Sec Admission Voice Dictation"
                 right={listening || liveCallState === 'live' ? <WaveBars n={8} /> : undefined}
               />
 
@@ -1001,7 +1001,7 @@ export default function Workspace() {
                         ? `Live (${agentStatus}) — Tap to end`
                         : liveCallState === 'connecting'
                         ? 'Connecting…'
-                        : 'Start Voice Check-in'}
+                        : 'Start RMO / TPA Voice Dictation'}
                     </div>
                     <div className="text-xs text-muted">EN · HI · KN · ML supported</div>
                   </div>
@@ -1024,7 +1024,7 @@ export default function Workspace() {
                     }}
                     className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-teal-800 ring-1 ring-teal-200 hover:bg-teal-50"
                   >
-                    {listening ? 'Pause' : 'Sample intake'}
+                    {listening ? 'Pause' : 'Sample dictation'}
                   </button>
                 </div>
               </div>
@@ -1040,7 +1040,7 @@ export default function Workspace() {
                         )}
                       >
                         <div className={cx('mb-0.5 text-[10px] font-semibold uppercase tracking-wider', seg.speaker === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
-                          {seg.speaker === 'agent' ? 'Assistant' : activeEnc.patient_name}
+                          {seg.speaker === 'agent' ? 'Copilot' : 'RMO / TPA Desk'}
                         </div>
                         {seg.text}
                       </div>
@@ -1050,7 +1050,7 @@ export default function Workspace() {
                   <>
                     {lines === 0 && !activeEnc.intake?.transcript && (
                       <div className="rounded-xl border border-dashed border-teal-200 bg-[#f9fcfc] p-8 text-center text-sm text-muted">
-                        Transcript appears here during check-in.
+                        Dictation transcript appears here.
                       </div>
                     )}
                     {intakeScript.slice(0, lines).map((l, i) => (
@@ -1062,7 +1062,7 @@ export default function Workspace() {
                           )}
                         >
                           <div className={cx('mb-0.5 text-[10px] font-semibold uppercase tracking-wider', l.who === 'agent' ? 'text-teal-700' : 'text-teal-100')}>
-                            {l.who === 'agent' ? 'Assistant' : activeEnc.patient_name}
+                            {l.who === 'agent' ? 'Copilot' : 'RMO / TPA Desk'}
                           </div>
                           {l.text}
                         </div>
@@ -1079,14 +1079,14 @@ export default function Workspace() {
             <div className="space-y-5">
               <Card className="p-6">
                 <CardHeader
-                  title="Triage Summary"
+                  title="Admission Summary"
                   right={activeEnc.dpdp_consent?.granted ? <Pill tone="ok">Verified</Pill> : undefined}
                 />
                 <dl className="space-y-2.5">
                   {[
-                    { label: 'Consent', value: activeEnc.dpdp_consent?.granted ? 'Verified' : 'Pending', filled: Boolean(activeEnc.dpdp_consent?.granted) || lines >= 2 },
-                    { label: 'Chief Complaint', value: activeEnc.intake?.chief_complaint || 'Fever, body ache & fatigue', filled: Boolean(activeEnc.intake?.chief_complaint && !activeEnc.intake.chief_complaint.startsWith('Awaiting')) || lines >= 4 },
-                    { label: 'Duration', value: activeEnc.intake?.duration && activeEnc.intake.duration !== '-' ? activeEnc.intake.duration : '4 days', filled: Boolean(activeEnc.intake?.duration && activeEnc.intake.duration !== '-') || lines >= 4 },
+                    { label: 'DPDP Consent', value: activeEnc.dpdp_consent?.granted ? 'Verified' : 'Pending', filled: Boolean(activeEnc.dpdp_consent?.granted) || lines >= 2 },
+                    { label: 'Complaint', value: activeEnc.intake?.chief_complaint || 'Fever × 4d, headache, myalgia', filled: Boolean(activeEnc.intake?.chief_complaint && !activeEnc.intake.chief_complaint.startsWith('Awaiting')) || lines >= 4 },
+                    { label: 'Ward / Duration', value: `${activeEnc.ward_category || 'Semi-Private Ward'} · ${activeEnc.intake?.duration && activeEnc.intake.duration !== '-' ? activeEnc.intake.duration : '4 days'}`, filled: Boolean(activeEnc.intake?.duration && activeEnc.intake.duration !== '-') || lines >= 4 },
                     { label: 'Allergies', value: activeEnc.intake?.allergies || 'None reported', filled: Boolean(activeEnc.intake?.transcript) || lines >= 6 },
                   ].map((f) => (
                     <div
@@ -1109,7 +1109,7 @@ export default function Workspace() {
               </Card>
 
               <Button size="lg" className="w-full" onClick={() => goto(1)}>
-                Next: Consultation &amp; Rx <Icon name="arrow" className="size-4" />
+                Next: SOAP &amp; Rx <Icon name="arrow" className="size-4" />
               </Button>
             </div>
           </div>
@@ -1119,7 +1119,7 @@ export default function Workspace() {
           <div className="grid gap-6 xl:grid-cols-2">
             <div className="space-y-5">
               <Card className="p-6">
-                <CardHeader title="Intake Snapshot" subtitle="Pre-visit kiosk triage handed off to clinician" right={<Pill tone="teal">Verified</Pill>} />
+                <CardHeader title="Admission Snapshot" subtitle={`${activeEnc?.ward_category || 'Semi-Private Ward'} · RMO / TPA summary`} right={<Pill tone="teal">Verified</Pill>} />
                 <div className="grid grid-cols-2 gap-4 text-sm">
                   <div>
                     <div className="text-xs text-muted">DPDP Consent</div>
@@ -1177,8 +1177,8 @@ export default function Workspace() {
                     size="sm"
                     onClick={() =>
                       setDictation(
-                        SAMPLE_DICTATIONS[activeEnc?.id || 'OPD-104'] ||
-                          `${activeEnc?.patient_name || 'Patient'} OPD visit: fever & body ache for 2 days. BP 118/76, HR 82, Temp 99.6F. Oral paracetamol 650mg SOS and hydration advised. Follow-up in 48 hours.`,
+                        SAMPLE_DICTATIONS[activeEnc?.id || 'IPD-104'] ||
+                          `${activeEnc?.patient_name || 'Patient'} inpatient admission: fever × 4d, BP 118/76, HR 82, Temp 99.6F. Management & monitoring plan documented.`,
                       )
                     }
                   >
@@ -1524,6 +1524,22 @@ export default function Workspace() {
                         {inr(missingItems.length ? activeEnc.tpa_audit?.estimated_deduction_at_risk_inr : activeEnc.estimated_bill_inr)}
                       </div>
                     </div>
+                    {(() => {
+                      const rent = activeEnc.room_rent_per_day ?? 4000
+                      const cap = activeEnc.policy_room_cap_per_day ?? 5000
+                      const exceeds = rent > cap
+                      return (
+                        <div className={cx('mt-3 w-full rounded-xl p-3 text-left text-xs ring-1', exceeds ? 'bg-amber-50 text-amber-950 ring-amber-200' : 'bg-teal-50/70 text-teal-950 ring-teal-100')}>
+                          <div className="flex items-center justify-between font-semibold">
+                            <span>Room-Rent Cap Check</span>
+                            <Pill tone={exceeds ? 'amber' : 'ok'}>{exceeds ? 'Exceeds Cap' : 'Within Cap'}</Pill>
+                          </div>
+                          <div className="mt-1 text-[11px] text-muted">
+                            {activeEnc.ward_category || 'Semi-Private Ward'} ({inr(rent)}/d vs {inr(cap)}/d cap)
+                          </div>
+                        </div>
+                      )
+                    })()}
                   </Card>
                 )}
 
@@ -1781,12 +1797,19 @@ function NewPatientModal({
   const [ageSex, setAgeSex] = useState('48M')
   const [city, setCity] = useState(defaultCity || 'Mangaluru')
   const [insurer, setInsurer] = useState('Star Health')
-  const [bill, setBill] = useState(45000)
+  const [ward, setWard] = useState('Semi-Private Ward')
+  const [bill, setBill] = useState(26500)
   const [saving, setSaving] = useState(false)
 
   const handleInsurerChange = (next: string) => {
     setInsurer(next)
-    if (!isSelfPayInsurer(next) && bill <= 0) setBill(45000)
+    if (!isSelfPayInsurer(next) && bill <= 0) setBill(26500)
+  }
+
+  const rentByWard: Record<string, number> = {
+    'General Ward': 2500,
+    'Semi-Private Ward': 4000,
+    'Private AC Room': 7500,
   }
 
   const submit = async () => {
@@ -1800,6 +1823,9 @@ function NewPatientModal({
           age_sex: ageSex,
           city,
           insurer,
+          ward_category: ward,
+          room_rent_per_day: rentByWard[ward] ?? 4000,
+          policy_room_cap_per_day: 5000,
           estimated_bill_inr: isSelfPayInsurer(insurer) ? 0 : bill,
         },
         clinicId,
@@ -1816,8 +1842,8 @@ function NewPatientModal({
     <div className="no-print fixed inset-0 z-50 grid place-items-center bg-teal-950/50 p-4 backdrop-blur-sm" onClick={onClose}>
       <div role="dialog" aria-modal="true" className="w-full max-w-md overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="border-b border-teal-100 bg-teal-800 px-6 py-4 text-white">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">OPD Check-in</div>
-          <h2 className="mt-0.5 text-lg font-semibold">New patient visit</h2>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">IPD / Cashless Desk</div>
+          <h2 className="mt-0.5 text-lg font-semibold">New patient admission</h2>
         </div>
         <div className="space-y-3 p-6">
           <label className="block text-xs font-semibold text-teal-950">
@@ -1836,28 +1862,38 @@ function NewPatientModal({
           </div>
           <div className={cx('grid gap-3', !isSelfPayInsurer(insurer) && 'grid-cols-2')}>
             <label className="block text-xs font-semibold text-teal-950">
-              Payment / Insurer
+              Insurer / Billing
               <select value={insurer} onChange={(e) => handleInsurerChange(e.target.value)} className={field}>
                 <option value="Star Health">Star Health (TPA)</option>
                 <option value="HDFC Ergo">HDFC Ergo (TPA)</option>
                 <option value="New India Assurance">New India Assurance</option>
                 <option value="ICICI Lombard">ICICI Lombard</option>
-                <option value="No Insurance">No Insurance</option>
+                <option value="No Insurance">No Insurance (Self-Pay)</option>
               </select>
             </label>
             {!isSelfPayInsurer(insurer) && (
               <label className="block text-xs font-semibold text-teal-950">
-                Est. Bill (INR)
+                Est. Claim (INR)
                 <input type="number" value={bill} onChange={(e) => setBill(Number(e.target.value) || 0)} className={field} />
               </label>
             )}
           </div>
+          {!isSelfPayInsurer(insurer) && (
+            <label className="block text-xs font-semibold text-teal-950">
+              Ward / Room Category (Policy Cap: ₹5,000/day)
+              <select value={ward} onChange={(e) => setWard(e.target.value)} className={field}>
+                <option value="General Ward">General Ward (₹2,500/day)</option>
+                <option value="Semi-Private Ward">Semi-Private Ward (₹4,000/day)</option>
+                <option value="Private AC Room">Private AC Room (₹7,500/day · Exceeds cap)</option>
+              </select>
+            </label>
+          )}
           <div className="mt-4 flex justify-end gap-2 border-t border-teal-100 pt-4">
             <Button variant="ghost" size="sm" onClick={onClose}>
               Cancel
             </Button>
             <Button size="sm" disabled={!name.trim() || saving} onClick={submit}>
-              {saving ? 'Adding…' : 'Check in patient'}
+              {saving ? 'Admitting…' : 'Admit patient'}
             </Button>
           </div>
         </div>
@@ -1917,7 +1953,7 @@ function NewClinicModal({
                 plan === 'starter' ? 'border-teal-700 bg-teal-50 font-semibold text-teal-950' : 'border-teal-100 text-muted',
               )}
             >
-              Clinic Starter (₹999)
+              Nursing Home (₹4,999)
             </button>
             <button
               type="button"
@@ -1931,8 +1967,8 @@ function NewClinicModal({
             </button>
           </div>
           <label className="block text-xs font-semibold text-teal-950">
-            {plan === 'starter' ? 'Clinic name' : 'Hospital name'}
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Father Muller OPD" className={field} />
+            {plan === 'starter' ? 'Nursing home name' : 'Hospital name'}
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Father Muller Hospital" className={field} />
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-xs font-semibold text-teal-950">
@@ -2013,10 +2049,10 @@ function PlanModal({
             )}
           >
             <div className="flex items-center justify-between text-sm font-bold text-teal-950">
-              <span>Clinic Starter</span>
-              <span>₹999 / doc / mo</span>
+              <span>Nursing Home Starter</span>
+              <span>₹4,999 / hospital / mo</span>
             </div>
-            <p className="mt-1 text-xs text-muted">Voice intake, SOAP notes, Rx editing, Self-Pay cash OPD billing</p>
+            <p className="mt-1 text-xs text-muted">Up to 30 beds · 20-sec voice-to-pre-auth, ICD-10, Star/HDFC/New India rules</p>
           </button>
 
           <button
@@ -2031,7 +2067,7 @@ function PlanModal({
               <span>Hospital TPA Pro</span>
               <span>₹9,999 / hospital / mo</span>
             </div>
-            <p className="mt-1 text-xs text-muted">Includes Cashless TPA pre-auth audits, multi-staff invites, &amp; FHIR R4</p>
+            <p className="mt-1 text-xs text-muted">30–200 beds · Unlimited RMOs &amp; TPA staff, room-rent cap alerts, &amp; NHCX FHIR R4</p>
           </button>
 
           <div className="mt-4 flex justify-end gap-2 border-t border-teal-100 pt-4">
@@ -2039,7 +2075,7 @@ function PlanModal({
               Cancel
             </Button>
             <Button size="sm" disabled={staffRole !== 'doctor' || saving} onClick={savePlan}>
-              {saving ? 'Updating…' : `Activate ${selected === 'pro' ? 'Hospital Pro' : 'Clinic Starter'}`}
+              {saving ? 'Updating…' : `Activate ${selected === 'pro' ? 'Hospital Pro' : 'Nursing Home'}`}
             </Button>
           </div>
         </div>

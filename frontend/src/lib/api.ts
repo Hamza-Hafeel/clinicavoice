@@ -32,6 +32,9 @@ export type Encounter = {
   city: string
   insurer: string
   policy_no: string
+  ward_category?: string
+  room_rent_per_day?: number
+  policy_room_cap_per_day?: number
   estimated_bill_inr: number
   status: string
   dpdp_consent: {
@@ -210,6 +213,9 @@ export function createEncounter(
     age_sex: string
     city: string
     insurer: string
+    ward_category?: string
+    room_rent_per_day?: number
+    policy_room_cap_per_day?: number
     estimated_bill_inr: number
   },
   clinicId = 'coastalcare',

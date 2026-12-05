@@ -58,43 +58,45 @@ def get_seed_encounters() -> list[dict]:
     now = datetime.now(timezone.utc).isoformat()
     return [
         {
-            "id": "OPD-104",
+            "id": "IPD-104",
             "patient_name": "Ramesh Shetty",
-            "age_sex": "54M",
+            "age_sex": "52M",
             "city": "Mangaluru",
             "insurer": "Star Health",
             "policy_no": "SH-KA-994821",
-            "estimated_bill_inr": 42000,
+            "ward_category": "Semi-Private Ward",
+            "room_rent_per_day": 4000,
+            "policy_room_cap_per_day": 5000,
+            "estimated_bill_inr": 26500,
             "status": "tpa_flagged",
             "dpdp_consent": {
                 "granted": True,
-                "mode": "Voice Verbal Consent (Hey Koala)",
+                "mode": "DPDP Admission Consent Logged",
                 "timestamp": now,
-                "purpose": "OPD Pre-Triage, Ambient Clinical Notes & Cashless Pre-Auth",
+                "purpose": "IPD Clinical Structuring & Cashless Pre-Auth",
             },
             "intake": {
-                "chief_complaint": "High-grade fever, body ache, nausea & weakness",
+                "chief_complaint": "High-grade fever, body ache, headache & nausea",
                 "duration": "4 days",
                 "triage_level": "Urgent",
-                "red_flags": ["Platelet drop", "Persistent vomiting / dehydration risk"],
+                "red_flags": ["Platelet drop", "Dehydration / inpatient IV fluid need"],
                 "allergies": "None reported",
                 "language_detected": "en-IN / Kannada",
                 "transcript": (
-                    "Patient: Namaskara, I am Ramesh Shetty, 54 years old. I have high fever since 4 days, "
-                    "severe body pain, and today feeling dizzy after vomiting twice. Yes I consent to recording "
-                    "for my doctor visit and Star Health cashless card."
+                    "RMO Dictation: Admitting Ramesh Shetty, 52 male, high fever for 4 days with severe headache and body ache, "
+                    "outside card shows platelets 74,000, suspected dengue, semi-private ward, Star Health cashless. DPDP consent verified."
                 ),
             },
             "doctor_dictation": (
-                "54-year-old male Ramesh Shetty presenting with 4 days high fever, myalgia and persistent vomiting. "
-                "Outside card shows platelets 74,000. Plan to admit under Star Health cashless for IV Ringer Lactate, "
-                "antipyretics, and 12-hourly platelet monitoring."
+                "52-year-old male Ramesh Shetty presenting with 4 days high fever, myalgia and persistent headache. "
+                "Outside card shows platelets 74,000. Plan to admit in semi-private ward under Star Health cashless "
+                "for IV Ringer Lactate, antipyretics, and 12-hourly platelet monitoring."
             ),
             "soap": {
-                "subjective": "54M with 4-day high-grade fever, severe myalgia, nausea, and 2 episodes of emesis today.",
-                "objective": "Outside platelet count 74,000/cumm. Admission vitals (BP, HR, Temp, SpO2) & NS1 Antigen lab attachment pending verification.",
-                "assessment": "Suspected Acute Dengue Fever with dehydration / thrombocytopenia warning signs.",
-                "plan": "Admit to ward for IV fluids (RL), paracetamol PRN, strict intake-output chart, 12h CBC/platelet monitoring.",
+                "subjective": "52M with 4-day high-grade fever, severe myalgia, retro-orbital headache, and nausea.",
+                "objective": "Outside platelet count 74,000/cumm. Admission vitals (BP, HR, Temp) & NS1 Antigen lab attachment flagged MISSING.",
+                "assessment": "Suspected Acute Dengue Fever (A97.1) requiring inpatient IV hydration.",
+                "plan": "Admit to Semi-Private Ward for IV fluids (RL), paracetamol PRN, strict I/O chart, 12h platelet monitoring.",
             },
             "icd_codes": [
                 {"code": "A97.1", "description": "Dengue with warning signs"},
@@ -106,18 +108,24 @@ def get_seed_encounters() -> list[dict]:
                     "dosage_frequency": "1 tab PO every 6–8h PRN for fever >=100°F (max 3 g/day)",
                     "indication": "Antipyretic & myalgia relief in suspected acute dengue fever",
                     "clinical_caution": "Strictly avoid NSAIDs (Ibuprofen, Diclofenac, Aspirin) due to thrombocytopenia (74,000/cumm) bleeding risk.",
+                    "guideline_ref": "NLEM India 2022 / WHO EML",
+                    "verified_formulary": True,
                 },
                 {
                     "medicine": "Ondansetron 4 mg IV / ODT",
                     "dosage_frequency": "4 mg IV q8h PRN nausea/vomiting",
                     "indication": "Control persistent emesis to enable fluid intake",
                     "clinical_caution": "Check QTc if given with other QT-prolonging agents; no reported allergies.",
+                    "guideline_ref": "NLEM India 2022 / WHO EML",
+                    "verified_formulary": True,
                 },
                 {
                     "medicine": "Ringer's Lactate (IV Fluid) + Oral Rehydration Salts (ORS)",
                     "dosage_frequency": "IV RL titrated per vitals & urine output + oral sips as tolerated",
                     "indication": "Prevent hypovolemia & hemoconcentration in dengue with warning signs",
                     "clinical_caution": "Monitor BP, pulse, hematocrit, and input-output closely to avoid fluid overload.",
+                    "guideline_ref": "NVBDCP Dengue Guidelines / WHO EML",
+                    "verified_formulary": True,
                 },
             ],
             "tpa_audit": {
@@ -154,19 +162,22 @@ def get_seed_encounters() -> list[dict]:
             "updated_at": now,
         },
         {
-            "id": "OPD-105",
+            "id": "IPD-105",
             "patient_name": "Lakshmi Alva",
             "age_sex": "62F",
             "city": "Moodbidri",
             "insurer": "HDFC Ergo",
             "policy_no": "HE-DK-331049",
+            "ward_category": "Private AC Room",
+            "room_rent_per_day": 7500,
+            "policy_room_cap_per_day": 5000,
             "estimated_bill_inr": 85000,
             "status": "tpa_flagged",
             "dpdp_consent": {
                 "granted": True,
-                "mode": "Voice Verbal Consent (Hey Koala)",
+                "mode": "DPDP Admission Consent Logged",
                 "timestamp": now,
-                "purpose": "Ortho OPD Triage & Planned Surgery Pre-Auth",
+                "purpose": "Ortho IPD Admission & Planned Surgery Pre-Auth",
             },
             "intake": {
                 "chief_complaint": "Right knee locking & medial joint pain on stairs",
@@ -176,8 +187,8 @@ def get_seed_encounters() -> list[dict]:
                 "allergies": "Sulfa drugs",
                 "language_detected": "en-IN",
                 "transcript": (
-                    "Patient: I am Lakshmi Alva from Moodbidri. My right knee hurts badly while climbing stairs "
-                    "for three months and locks sometimes. I consent to recording for my ortho consultation."
+                    "RMO Dictation: Admitting Lakshmi Alva, 62F from Moodbidri, right knee locking and pain for 3 months, "
+                    "MRI shows Grade 3 medial meniscus tear, Private AC Room under HDFC Ergo cashless. Sulfa allergy noted."
                 ),
             },
             "doctor_dictation": (
@@ -199,12 +210,16 @@ def get_seed_encounters() -> list[dict]:
                     "dosage_frequency": "1 tab PO BD after food for 5–7 days PRN pain",
                     "indication": "Pre-operative analgesia for Grade III medial meniscus tear",
                     "clinical_caution": "Sulfa drug allergy noted — Sulfa-free analgesic selected (avoid Celecoxib/sulfonamide derivatives).",
+                    "guideline_ref": "NLEM India 2022",
+                    "verified_formulary": True,
                 },
                 {
                     "medicine": "Pantoprazole 40 mg Tablet",
                     "dosage_frequency": "1 tab PO OD before breakfast while on analgesics",
                     "indication": "Gastric mucosal protection",
                     "clinical_caution": "Verify renal baseline and pre-anesthesia NPO instructions prior to arthroscopy.",
+                    "guideline_ref": "NLEM India 2022",
+                    "verified_formulary": True,
                 },
             ],
             "tpa_audit": {
@@ -241,19 +256,22 @@ def get_seed_encounters() -> list[dict]:
             "updated_at": now,
         },
         {
-            "id": "OPD-106",
+            "id": "IPD-106",
             "patient_name": "Kavita Nair",
             "age_sex": "34F",
             "city": "Udupi",
             "insurer": "New India Assurance",
             "policy_no": "NIA-KA-772910",
+            "ward_category": "Semi-Private Ward",
+            "room_rent_per_day": 4000,
+            "policy_room_cap_per_day": 6000,
             "estimated_bill_inr": 64000,
             "status": "signed_off",
             "dpdp_consent": {
                 "granted": True,
-                "mode": "Voice Verbal Consent (Hey Koala)",
+                "mode": "DPDP Admission Consent Logged",
                 "timestamp": now,
-                "purpose": "Emergency Surgical OPD & Cashless Pre-Auth",
+                "purpose": "Emergency Surgical IPD & Cashless Pre-Auth",
             },
             "intake": {
                 "chief_complaint": "Acute right lower abdominal pain & low fever",
@@ -262,7 +280,7 @@ def get_seed_encounters() -> list[dict]:
                 "red_flags": ["Right iliac fossa rebound tenderness"],
                 "allergies": "None",
                 "language_detected": "en-IN / Malayalam",
-                "transcript": "Patient reported sharp lower-right abdominal pain worsening over 18 hours with mild fever.",
+                "transcript": "RMO Dictation: Emergency surgical admission Kavita Nair, 34F, 18h acute RIF tenderness, USG 9mm appendix, Semi-Private Ward under New India Assurance cashless.",
             },
             "doctor_dictation": (
                 "34F Kavita Nair, acute RIF tenderness with positive rebound. BP 118/76, HR 98, Temp 100.8F. "
@@ -284,12 +302,16 @@ def get_seed_encounters() -> list[dict]:
                     "dosage_frequency": "Ceftriaxone 1 g IV q12h + Metronidazole 500 mg IV q8h peri-operatively",
                     "indication": "Gram-negative and anaerobic coverage for acute appendicitis",
                     "clinical_caution": "Confirm no beta-lactam allergy prior to first IV dose; keep patient NPO.",
+                    "guideline_ref": "ICMR Antimicrobial STG / WHO EML",
+                    "verified_formulary": True,
                 },
                 {
                     "medicine": "Paracetamol 1 g IV Infusion",
                     "dosage_frequency": "1 g IV over 15 min q8h PRN pain/fever",
                     "indication": "Pre/post-op analgesia and antipyresis while NPO",
                     "clinical_caution": "Avoid oral medications while NPO for emergency laparoscopic surgery.",
+                    "guideline_ref": "NLEM India 2022 / WHO EML",
+                    "verified_formulary": True,
                 },
             ],
             "tpa_audit": {

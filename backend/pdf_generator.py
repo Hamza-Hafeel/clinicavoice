@@ -139,12 +139,24 @@ def build_encounter_pdf(enc: dict[str, Any], clinic: dict[str, Any] | None = Non
         ],
     ]
     if not self_pay and enc.get("policy_no"):
+        ward = enc.get("ward_category") or "Semi-Private Ward"
+        rent = int(enc.get("room_rent_per_day") or 4000)
+        cap = int(enc.get("policy_room_cap_per_day") or 5000)
+        cap_lbl = f"{ward} (Rs.{rent:,}/d vs Rs.{cap:,} cap)"
         meta_rows.append(
             [
                 Paragraph("POLICY NUMBER", s_label),
                 Paragraph(_esc(enc.get("policy_no")), s_val_bold),
                 Paragraph("TPA READINESS", s_label),
                 Paragraph(f"{int((enc.get('tpa_audit') or {}).get('claim_readiness_pct', 0))}% Ready", s_val_bold),
+            ]
+        )
+        meta_rows.append(
+            [
+                Paragraph("WARD / ROOM RENT", s_label),
+                Paragraph(_esc(cap_lbl), s_miss if rent > cap else s_ok),
+                Paragraph("CASE TYPE", s_label),
+                Paragraph("IPD Cashless Admission", s_val),
             ]
         )
 
