@@ -618,8 +618,8 @@ function Pricing() {
           <div key={p.name} className={cx('reveal relative overflow-hidden rounded-[32px] p-9', p.featured ? 'bg-teal-banner text-white shadow-soft' : 'bg-white shadow-card ring-1 ring-teal-100')}>
             {p.featured && <Rings className="absolute -right-24 -top-24 size-[360px]" />}
             <div className="relative">
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-[28px]">{p.name}</h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-[26px]">{p.name}</h3>
                 {p.featured && <Pill className="bg-white text-teal-800 ring-white">Most popular</Pill>}
               </div>
               <p className={cx('mt-1', p.featured ? 'text-teal-50/85' : 'text-muted')}>{p.desc}</p>

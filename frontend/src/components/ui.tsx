@@ -47,14 +47,9 @@ const sizes: Record<Size, string> = { sm: 'h-9 px-4 text-sm', md: 'h-11 px-5 tex
 const base =
   'group relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full font-semibold transition duration-200 active:scale-[.98] disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-500'
 
-function Shine() {
-  return <span className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-shine bg-gradient-to-r from-transparent via-white/40 to-transparent" />
-}
-
 export function Button({ variant = 'primary', size = 'md', className, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size }) {
   return (
     <button className={cx(base, variants[variant], sizes[size], className)} {...props}>
-      {variant === 'primary' && <Shine />}
       {children}
     </button>
   )
@@ -63,7 +58,6 @@ export function Button({ variant = 'primary', size = 'md', className, children, 
 export function LinkButton({ href, variant = 'primary', size = 'md', className, children }: { href: string; variant?: Variant; size?: Size; className?: string; children: ReactNode }) {
   return (
     <a href={href} className={cx(base, variants[variant], sizes[size], className)}>
-      {(variant === 'primary' || variant === 'white') && <Shine />}
       {children}
     </a>
   )
