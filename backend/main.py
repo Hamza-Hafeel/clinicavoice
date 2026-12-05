@@ -1,6 +1,7 @@
 """ClinicaVoice Backend — Hey Koala Web Call API + AWS Bedrock Clinical & TPA Guardrails."""
 
 from __future__ import annotations
+import hmac
 import os
 import uuid
 from copy import deepcopy
@@ -22,16 +23,35 @@ load_dotenv(ENV_PATH)
 app = FastAPI(
     title="ClinicaVoice API",
     version="1.0.0",
-    description="Voice-first OPD pre-triage, doctor ambient scribe, and TPA insurance pre-auth guardrail on Hey Koala + AWS Bedrock.",
+    description="Voice-first OPD pre-triage, doctor ambient scribe, and TPA insurance pre-auth guardrail.",
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "https://clinicavoice.nexusmod.works",
+        "http://localhost:5173",
+    ],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-Admin-Key", "X-Webhook-Secret"],
 )
+
+
+def _verify_webhook(request: Request) -> None:
+    expected = os.getenv("WEBHOOK_SECRET", "").strip()
+    if not expected:
+        return
+    supplied = request.headers.get("X-Webhook-Secret") or request.query_params.get("secret") or ""
+    if not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="Unauthorized webhook request")
+
+
+def _verify_admin(request: Request) -> None:
+    expected = os.getenv("ADMIN_SECRET", "").strip()
+    supplied = request.headers.get("X-Admin-Key") or ""
+    if not expected or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=403, detail="Valid X-Admin-Key required")
 
 ENCOUNTERS: dict[str, dict[str, Any]] = fresh_seed_map()
 TRACE_LOGS: list[dict[str, Any]] = []
@@ -111,25 +131,24 @@ def health() -> dict[str, Any]:
     return {
         "status": "ok",
         "service": "ClinicaVoice",
-        "heykoala_configured": bool(os.getenv("HEYKOALA_API_KEY")),
-        "bedrock_configured": bool(os.getenv("OPENROUTER_API_KEY")),
+        "voice_ready": bool(os.getenv("HEYKOALA_API_KEY")),
+        "ai_ready": bool(os.getenv("OPENROUTER_API_KEY")),
         "livekit_url_configured": bool(lk_url),
-        "livekit_url": lk_url,
-        "public_base_url": os.getenv("PUBLIC_BASE_URL", "https://clinicavoice.nexusmod.works"),
         "encounter_count": len(ENCOUNTERS),
     }
 
 
 @app.post("/api/config/livekit")
-def save_livekit_url(body: LiveKitConfigBody) -> dict[str, Any]:
+def save_livekit_url(body: LiveKitConfigBody, request: Request) -> dict[str, Any]:
+    _verify_admin(request)
     url = body.livekit_url.strip()
     if not (url.startswith("wss://") or url.startswith("ws://")):
         raise HTTPException(status_code=400, detail="LiveKit URL must start with wss:// (e.g. wss://your-app.livekit.cloud)")
     os.environ["LIVEKIT_URL"] = url
     if os.path.exists(ENV_PATH):
         set_key(ENV_PATH, "LIVEKIT_URL", url)
-    _log_trace("VOICE_CONFIG", "LiveKit WebRTC Endpoint Configured", f"Connected client transport target to {url}", "PASS")
-    return {"status": "saved", "livekit_url": url}
+    _log_trace("VOICE_CONFIG", "LiveKit WebRTC Endpoint Configured", "Realtime transport updated via authenticated admin request", "PASS")
+    return {"status": "saved", "livekit_url_configured": True}
 
 
 @app.get("/api/encounters")
@@ -375,14 +394,16 @@ async def start_voice_call(body: StartVoiceCallBody) -> dict[str, Any]:
     hk_key = os.getenv("HEYKOALA_API_KEY", "").strip()
     hk_base = os.getenv("HEYKOALA_BASE_URL", "https://worker.heykoala.ai").rstrip("/")
     public_base = os.getenv("PUBLIC_BASE_URL", "https://clinicavoice.nexusmod.works").rstrip("/")
+    webhook_secret = os.getenv("WEBHOOK_SECRET", "").strip()
     if not hk_key:
-        raise HTTPException(status_code=500, detail="HEYKOALA_API_KEY not configured")
+        raise HTTPException(status_code=500, detail="Voice service API key not configured")
 
     use_nc = body.noise_cancellation_provider in ("krisp", "krisp_viva", "hush")
+    secret_q = f"?secret={webhook_secret}" if webhook_secret else ""
     payload: dict[str, Any] = {
         "participant_name": enc["patient_name"] if body.mode == "patient_intake" else "Attending Doctor",
         "participant_identity": f"{body.encounter_id}-{body.mode}-{uuid.uuid4().hex[:6]}",
-        "webhook_url": f"{public_base}/api/voice/webhook",
+        "webhook_url": f"{public_base}/api/voice/webhook{secret_q}",
         "metadata": {
             "encounter_id": body.encounter_id,
             "mode": body.mode,
@@ -429,12 +450,16 @@ async def start_voice_call(body: StartVoiceCallBody) -> dict[str, Any]:
 @app.post("/api/voice/webhook")
 async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     """Hey Koala calls this within 10s when the AI agent joins the room."""
+    _verify_webhook(request)
     body = await request.json()
     metadata = body.get("metadata") or {}
     enc_id = metadata.get("encounter_id", "OPD-104")
     mode = metadata.get("mode", "doctor_scribe")
     lang = metadata.get("language", "unknown")
     public_base = os.getenv("PUBLIC_BASE_URL", "https://clinicavoice.nexusmod.works").rstrip("/")
+    webhook_secret = os.getenv("WEBHOOK_SECRET", "").strip()
+    tool_headers = {"Content-Type": "application/json", **({"X-Webhook-Secret": webhook_secret} if webhook_secret else {})}
+    secret_q = f"?secret={webhook_secret}" if webhook_secret else ""
     enc = ENCOUNTERS.get(enc_id, next(iter(ENCOUNTERS.values())))
 
     if mode == "patient_intake":
@@ -455,7 +480,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
                 "description": "Save patient verbal consent, symptoms, duration, allergies and triage summary live onto the doctor's screen.",
                 "method": "POST",
                 "url": f"{public_base}/api/tools/intake",
-                "headers": {"Content-Type": "application/json"},
+                "headers": tool_headers,
                 "parameters": [
                     {"name": "encounter_id", "type": "string", "description": f"Encounter ID, always pass {enc_id}", "required": True, "location": "body"},
                     {"name": "consent_granted", "type": "string", "description": "yes or no", "required": True, "location": "body"},
@@ -487,7 +512,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
                 "description": "Structure doctor dictation into a SOAP note + ICD-10 codes and audit against Indian TPA claim rules via AWS Bedrock.",
                 "method": "POST",
                 "url": f"{public_base}/api/tools/clinical-audit",
-                "headers": {"Content-Type": "application/json"},
+                "headers": tool_headers,
                 "parameters": [
                     {"name": "encounter_id", "type": "string", "description": f"Encounter ID, always pass {enc_id}", "required": True, "location": "body"},
                     {"name": "doctor_note", "type": "string", "description": "Clinical findings, vitals, labs, diagnosis and plan spoken by the doctor", "required": True, "location": "body"},
@@ -498,7 +523,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
                 "description": "Log newly confirmed vitals, lab report attachment, or conservative physiotherapy trial to clear TPA rejection warnings live.",
                 "method": "POST",
                 "url": f"{public_base}/api/tools/confirm-proof",
-                "headers": {"Content-Type": "application/json"},
+                "headers": tool_headers,
                 "parameters": [
                     {"name": "encounter_id", "type": "string", "description": f"Encounter ID, always pass {enc_id}", "required": True, "location": "body"},
                     {"name": "confirmed_proof", "type": "string", "description": "Exact vitals, lab attachment, or clinical history confirmed by the doctor", "required": True, "location": "body"},
@@ -526,13 +551,14 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
         "background_sound": False,
         "max_call_duration": 480,
         "max_silence_seconds": 60,
-        "call_event_webhook": {"webhook_url": f"{public_base}/api/voice/events"},
+        "call_event_webhook": {"webhook_url": f"{public_base}/api/voice/events{secret_q}"},
         "metadata": {"encounter_id": enc_id, "mode": mode},
     }
 
 
 @app.post("/api/tools/intake")
 async def tool_save_intake(request: Request) -> dict[str, Any]:
+    _verify_webhook(request)
     data = await request.json()
     enc_id = data.get("encounter_id", "OPD-104")
     enc = ENCOUNTERS.get(enc_id) or next(iter(ENCOUNTERS.values()))
@@ -563,6 +589,7 @@ async def tool_save_intake(request: Request) -> dict[str, Any]:
 
 @app.post("/api/tools/clinical-audit")
 async def tool_clinical_audit(request: Request) -> dict[str, Any]:
+    _verify_webhook(request)
     data = await request.json()
     enc_id = data.get("encounter_id", "OPD-104")
     enc = ENCOUNTERS.get(enc_id) or next(iter(ENCOUNTERS.values()))
@@ -583,6 +610,7 @@ async def tool_clinical_audit(request: Request) -> dict[str, Any]:
 
 @app.post("/api/tools/confirm-proof")
 async def tool_confirm_proof(request: Request) -> dict[str, Any]:
+    _verify_webhook(request)
     data = await request.json()
     enc_id = data.get("encounter_id", "OPD-104")
     enc = ENCOUNTERS.get(enc_id) or next(iter(ENCOUNTERS.values()))
@@ -609,6 +637,7 @@ async def tool_confirm_proof(request: Request) -> dict[str, Any]:
 
 @app.post("/api/voice/events")
 async def voice_events(request: Request) -> dict[str, Any]:
+    _verify_webhook(request)
     payload = await request.json()
     room = payload.get("room_name", "unknown")
     event_type = payload.get("event") or payload.get("status") or "call_update"
