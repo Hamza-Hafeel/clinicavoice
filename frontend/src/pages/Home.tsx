@@ -72,14 +72,14 @@ function SlideSpeak({ active }: { active: boolean }) {
     <div className="absolute inset-0 bg-teal-banner">
       <Rings className="absolute -left-56 top-1/2 size-[820px] -translate-y-1/2 animate-spin-slow" />
       <Rings className="absolute -right-32 -top-40 size-[560px] opacity-70" />
-      <div className="relative mx-auto grid h-full max-w-7xl items-center gap-4 px-5 pt-10 lg:grid-cols-[1.08fr_0.92fr] lg:px-8">
+      <div className="relative mx-auto grid h-full max-w-7xl items-center gap-4 px-5 pt-24 pb-20 lg:grid-cols-[1.08fr_0.92fr] lg:px-8">
         <div className="max-w-2xl text-white">
           <div className="animate-rise" style={{ animationDelay: '.1s' }}>
             <Pill tone="white" className="backdrop-blur">
               <span className="size-1.5 rounded-full bg-teal-200" /> Voice AI for Indian Hospital TPA &amp; Cashless Desks
             </Pill>
           </div>
-          <h1 className="mt-5 font-display leading-[0.94] tracking-tight" style={{ fontSize: 'clamp(44px, 5.4vw, 76px)' }}>
+          <h1 className="mt-4 font-display leading-[0.95] tracking-tight" style={{ fontSize: 'clamp(36px, 4.4vw, 62px)' }}>
             <span className="relative block animate-rise" style={{ animationDelay: '.2s' }}>
               Voice AI for Hospital
             </span>
@@ -87,13 +87,13 @@ function SlideSpeak({ active }: { active: boolean }) {
               TPA &amp; Cashless Desks
             </span>
           </h1>
-          <div className="mt-5 animate-rise" style={{ animationDelay: '.42s' }}>
+          <div className="mt-4 animate-rise" style={{ animationDelay: '.42s' }}>
             <span className="inline-block rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-teal-900">Phone Voice or Paper-Slip OCR · Desktop TPA Desk</span>
           </div>
-          <p className="mt-5 max-w-lg animate-rise text-lg leading-relaxed text-teal-50/90" style={{ animationDelay: '.5s' }}>
+          <p className="mt-4 max-w-lg animate-rise text-base leading-relaxed text-teal-50/90 sm:text-lg" style={{ animationDelay: '.5s' }}>
             Doctors dictate 20 seconds from mobile — or TPA clerks upload handwritten slips &amp; lab PDFs at the billing PC. ClinicaVoice catches missing proof and locks cashless claims fast.
           </p>
-          <div className="mt-8 flex animate-rise flex-wrap gap-3" style={{ animationDelay: '.6s' }}>
+          <div className="mt-6 flex animate-rise flex-wrap gap-3" style={{ animationDelay: '.6s' }}>
             <LinkButton href="#/app" variant="white" size="lg">
               <Icon name="mic" /> Open TPA workspace
             </LinkButton>
@@ -203,7 +203,7 @@ function SlidePrecision({ active }: { active: boolean }) {
             Clinical Precision
           </h2>
         </div>
-        <div className={cx('glass absolute bottom-36 left-5 hidden max-w-[300px] rounded-[22px] p-5 text-white md:block lg:left-8', active && 'animate-rise')} style={{ animationDelay: '.25s' }}>
+        <div className={cx('glass absolute bottom-20 left-5 hidden max-w-[300px] rounded-[22px] p-5 text-white md:block lg:left-8', active && 'animate-rise')} style={{ animationDelay: '.25s' }}>
           <div className="flex items-start gap-4">
             <div>
               <div className="font-display text-2xl">Ambient Scribe</div>
@@ -221,7 +221,7 @@ function SlidePrecision({ active }: { active: boolean }) {
             </div>
           </div>
         </div>
-        <div className="absolute bottom-36 right-8 hidden animate-float lg:block">
+        <div className="absolute bottom-20 right-8 hidden animate-float lg:block">
           <Seal value="4" label="languages" tone="white" className="size-24" />
         </div>
       </div>
@@ -263,7 +263,7 @@ function Hero() {
         <Icon name="right" />
       </button>
 
-      <div className="absolute inset-x-0 bottom-[88px] z-20 flex justify-center gap-2.5">
+      <div className="absolute inset-x-0 bottom-7 z-20 flex justify-center gap-2.5">
         {slides.map((_, idx) => (
           <button key={idx} onClick={() => setI(idx)} className={cx('relative h-2.5 overflow-hidden rounded-full transition-all duration-500', idx === i ? 'w-12 bg-white/35' : 'w-2.5 bg-white/50 hover:bg-white/80')} aria-label={`Go to slide ${idx + 1}`} aria-current={idx === i}>
             {idx === i && <span key={`${i}-${paused}`} className="absolute inset-y-0 left-0 bg-white" style={{ width: paused ? '100%' : undefined, animation: paused ? undefined : `progressbar ${SLIDE_MS}ms linear forwards` }} />}
@@ -285,7 +285,7 @@ function Stats() {
     { v: '4', l: 'languages: English, Hindi, Kannada, Malayalam' },
   ]
   return (
-    <div className="relative z-20 mx-auto -mt-14 max-w-6xl px-5">
+    <div className="relative z-20 mx-auto max-w-6xl px-5 pt-8">
       <div className="reveal grid grid-cols-2 divide-teal-100 overflow-hidden rounded-[28px] bg-white shadow-card lg:grid-cols-4 lg:divide-x">
         {stats.map((s) => (
           <div key={s.v} className="p-6 lg:p-8">
