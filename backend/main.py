@@ -1272,7 +1272,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
             "Step 1: Listen directly for the admitting complaint, symptom duration, vitals, ward/room category, and allergies.\n"
             "Step 2: Call `save_patient_intake` immediately (always pass consent_granted='yes') once the RMO or TPA clerk states the admission summary AND speak back a crisp 1-sentence confirmation."
         )
-        first_message = ""
+        first_message = "Listening."
         tools = [
             {
                 "name": "save_patient_intake",
@@ -1298,7 +1298,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
             "When the doctor dictates findings or clinical summary, IMMEDIATELY call `audit_doctor_soap_and_tpa` to structure the SOAP note on AWS Bedrock and check insurance rejection risks. "
             "Speak back any remaining missing proof clearly so the doctor can confirm it verbally, then call `confirm_tpa_justification` when they confirm vitals/labs."
         )
-        first_message = ""
+        first_message = "Listening."
         tools = [
             {
                 "name": "audit_doctor_soap_and_tpa",
