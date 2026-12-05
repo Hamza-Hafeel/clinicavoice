@@ -255,7 +255,7 @@ export default function Workspace() {
       const res = await startVoiceSession({
         encounter_id: callEncounterId,
         mode,
-        noise_cancellation_provider: 'krisp_viva',
+        noise_cancellation_provider: 'none',
         language: 'unknown',
       })
       setActiveRoom(res.room_name)
@@ -1042,6 +1042,11 @@ export default function Workspace() {
               </div>
 
               <div ref={transcriptBoxRef} className="mt-4 max-h-80 space-y-2.5 overflow-y-auto" aria-live="polite">
+                {liveCallState !== 'idle' && (
+                  <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-2.5 text-xs text-teal-950">
+                    <span className="font-semibold">Prompt:</span> ClinicaVoice ready for <strong>{activeEnc.patient_name}</strong> — confirm DPDP consent &amp; dictate complaint, duration, ward, and insurer.
+                  </div>
+                )}
                 {liveSegments.length > 0 ? (
                   liveSegments.map((seg) => (
                     <div key={seg.id} className={cx('flex', seg.speaker === 'user' && 'justify-end')}>

@@ -1257,9 +1257,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
             "Step 1: Confirm DPDP consent is logged and capture the admitting complaint, symptom duration, ward/room category, and allergies.\n"
             "Step 2: Call `save_patient_intake` immediately once the RMO or TPA clerk states the admission summary AND speak back a short confirmation."
         )
-        first_message = (
-            f"ClinicaVoice Ward Copilot ready for {enc['patient_name']}. Please confirm patient DPDP consent and dictate the admission summary."
-        )
+        first_message = "Hello, go ahead."
         tools = [
             {
                 "name": "save_patient_intake",
@@ -1285,14 +1283,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
             "When the doctor dictates findings or clinical summary, IMMEDIATELY call `audit_doctor_soap_and_tpa` to structure the SOAP note on AWS Bedrock and check insurance rejection risks. "
             "Speak back any remaining missing proof clearly so the doctor can confirm it verbally, then call `confirm_tpa_justification` when they confirm vitals/labs."
         )
-        first_message = (
-            f"Doctor, I have {enc['patient_name']}'s {enc['insurer']} case open. "
-            + (
-                f"Currently {enc['tpa_audit']['denial_risk_pct']}% TPA denial risk due to missing proof. Please dictate your note or confirm baseline vitals and lab reports."
-                if enc.get("tpa_audit", {}).get("missing_items")
-                else "Please dictate your clinical update to structure the SOAP note."
-            )
-        )
+        first_message = "Hello doctor, go ahead."
         tools = [
             {
                 "name": "audit_doctor_soap_and_tpa",
@@ -1321,7 +1312,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     _log_trace(
         "WEBHOOK",
         f"Agent Config Served ({enc_id} · {mode})",
-        f"Configured Inference GPT-5.4 Mini + Sarvam STT/TTS + {len(tools)} live HTTP tools",
+        f"Configured Inference GPT-5.4 Mini + Sarvam STT + Cartesia fast TTS + {len(tools)} live HTTP tools",
         "PASS",
         enc_id,
         "openai/gpt-5.4-mini",
@@ -1332,15 +1323,22 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
         "system_prompt": system_prompt,
         "model_type": "standard",
         "first_message": first_message,
-        "uninterruptible_greeting": True,
+        "uninterruptible_greeting": False,
         "stt_config": {"provider": "sarvam", "config": {"model": "saaras:v3", "language": lang}},
         "llm_config": {"provider": "inference", "config": {"model": "openai/gpt-5.4-mini", "temperature": 0.3}},
-        "tts_config": {"provider": "sarvam", "config": {"model": "bulbul:v3", "target_language_code": "en-IN", "speaker": "shubh"}},
+        "tts_config": {
+            "provider": "inference",
+            "config": {
+                "model": "cartesia/sonic-3",
+                "voice": "95d51f79-c397-46f9-b49a-23763d3eaa2d",
+                "language": "en",
+            },
+        },
         "tools": tools,
         "vad_config": {
             "min_silence_duration": 0.55,
-            "activation_threshold": 0.6,
-            "min_speech_duration": 0.05,
+            "activation_threshold": 0.68,
+            "min_speech_duration": 0.15,
             "prefix_padding_duration": 0.5,
             "min_endpointing_delay": 0.3,
             "max_endpointing_delay": 1.5,
