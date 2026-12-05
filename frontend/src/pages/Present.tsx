@@ -22,7 +22,7 @@ const SLIDES: SlideMeta[] = [
       </>
     ),
     render: () => (
-      <div className="mt-10 grid gap-5 sm:grid-cols-3">
+      <div className="mt-6 grid gap-5 sm:grid-cols-3">
         {[
           {
             stat: '10–18%',
@@ -60,14 +60,14 @@ const SLIDES: SlideMeta[] = [
       </>
     ),
     render: () => (
-      <div className="mt-10 grid gap-6 lg:grid-cols-2">
-        <div className="rounded-3xl bg-white p-7 shadow-card ring-1 ring-teal-100">
+      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <div className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-teal-100">
           <Pill tone="teal">On the Hospital Floor (RMO / Consultant)</Pill>
-          <h3 className="mt-4 font-display text-2xl text-teal-950">20 seconds between rounds &amp; casualty</h3>
-          <div className="mt-4 rounded-2xl border border-dashed border-teal-200 bg-[#f7fbfb] p-5 font-mono text-sm leading-relaxed text-teal-950">
+          <h3 className="mt-2.5 font-display text-xl text-teal-950">20 seconds between rounds &amp; casualty</h3>
+          <div className="mt-3 rounded-2xl border border-dashed border-teal-200 bg-[#f7fbfb] p-4 font-mono text-xs leading-relaxed text-teal-950">
             “Ramesh Shetty, 52M. Fever x 4d, headache, ?Dengue. Admit Semi-Pvt Ward. Star Health.”
           </div>
-          <ul className="mt-5 space-y-2.5 text-sm text-muted">
+          <ul className="mt-3.5 space-y-2 text-sm text-muted">
             <li className="flex items-start gap-2.5">
               <Icon name="x" className="mt-0.5 size-4 shrink-0 text-alert" strokeWidth={2.8} />
               <span>Senior consultants never open desktop portals during ward rounds</span>
@@ -79,17 +79,17 @@ const SLIDES: SlideMeta[] = [
           </ul>
         </div>
 
-        <div className="rounded-3xl bg-white p-7 shadow-card ring-1 ring-teal-100">
+        <div className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-teal-100">
           <Pill tone="alert">At the TPA Desk (Billing Coordinator)</Pill>
-          <h3 className="mt-4 font-display text-2xl text-teal-950">25–45 minutes deciphering &amp; chasing</h3>
-          <ul className="mt-5 space-y-3 text-sm text-teal-950">
+          <h3 className="mt-2.5 font-display text-xl text-teal-950">25–45 minutes deciphering &amp; chasing</h3>
+          <ul className="mt-3.5 space-y-2 text-xs leading-snug text-teal-950 sm:text-sm">
             {[
               'Reads rushed handwritten admission notes and scans paper indoor sheets',
               'Manually types into Star Health, Medi Assist, Vidal & MDIndia web portals',
               'Discovers baseline BP, fever onset, or NS1/CBC report is missing too late',
               'Calls the RMO 4 times on intercom while the doctor is inside OT / ICU',
             ].map((line) => (
-              <li key={line} className="flex items-start gap-3 rounded-xl bg-alert-soft px-4 py-3 font-medium">
+              <li key={line} className="flex items-start gap-2.5 rounded-xl bg-alert-soft px-3.5 py-2 font-medium">
                 <Icon name="x" className="mt-0.5 size-4 shrink-0 text-alert" strokeWidth={3} />
                 <span>{line}</span>
               </li>
@@ -110,7 +110,7 @@ const SLIDES: SlideMeta[] = [
       </>
     ),
     render: () => (
-      <div className="mt-10 grid gap-5 sm:grid-cols-2">
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
         {[
           {
             badge: 'Star Health · Acute Fever / Dengue',
@@ -133,10 +133,10 @@ const SLIDES: SlideMeta[] = [
             body: 'Rushed clerks either submit incomplete files or guess clinical justification, triggering audits, queries, and short-payments.',
           },
         ].map((item) => (
-          <div key={item.title} className="rounded-3xl bg-white p-6 shadow-card ring-1 ring-teal-100">
+          <div key={item.title} className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-teal-100">
             <Pill tone="alert">{item.badge}</Pill>
-            <h3 className="mt-3 font-display text-2xl text-teal-950">{item.title}</h3>
-            <p className="mt-2 text-sm leading-relaxed text-muted">{item.body}</p>
+            <h3 className="mt-2 font-display text-xl text-teal-950">{item.title}</h3>
+            <p className="mt-1.5 text-sm leading-snug text-muted">{item.body}</p>
           </div>
         ))}
       </div>
@@ -153,8 +153,8 @@ const SLIDES: SlideMeta[] = [
       </>
     ),
     render: () => (
-      <div className="mt-10 grid gap-6 lg:grid-cols-2">
-        <div className="rounded-3xl bg-teal-banner p-8 text-white shadow-soft">
+      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <div className="rounded-3xl bg-teal-banner p-6 text-white shadow-soft">
           <div className="text-xs font-semibold uppercase tracking-widest text-teal-200">Impact on the Hospital</div>
           <div className="mt-3 text-5xl font-bold tracking-tight">4–6 Hours</div>
           <div className="mt-1 text-base font-medium text-teal-100">Average discharge bed stall per TPA query</div>
@@ -174,7 +174,7 @@ const SLIDES: SlideMeta[] = [
           </ul>
         </div>
 
-        <div className="rounded-3xl bg-white p-8 shadow-card ring-1 ring-teal-100">
+        <div className="rounded-3xl bg-white p-6 shadow-card ring-1 ring-teal-100">
           <div className="text-xs font-semibold uppercase tracking-widest text-alert">Impact on the Patient &amp; Family</div>
           <div className="mt-3 text-5xl font-bold tracking-tight text-teal-950">₹0 Paid</div>
           <div className="mt-1 text-base font-medium text-muted">Patients pay nothing for hospital software — yet pay the price</div>
@@ -208,40 +208,40 @@ const SLIDES: SlideMeta[] = [
       </>
     ),
     render: () => (
-      <div className="mt-8 space-y-6">
-        <div className="grid gap-5 md:grid-cols-2">
-          <div className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/20">
+      <div className="mt-5 space-y-4">
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-3xl bg-white/10 p-5 ring-1 ring-white/20">
             <div className="text-xs font-semibold uppercase tracking-widest text-teal-200">Today’s Broken Loop</div>
-            <p className="mt-2 text-lg font-semibold text-white">
+            <p className="mt-1.5 text-base font-semibold text-white">
               2-line slip → Clerk guesses → Submit to portal → Wait 6 hrs → Query / Deduction
             </p>
-            <p className="mt-2 text-sm text-teal-50/85">
+            <p className="mt-1.5 text-sm text-teal-50/85">
               Proofs are audited by the insurer <em>after</em> the patient is already admitted and the doctor has left the floor.
             </p>
           </div>
-          <div className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/20">
+          <div className="rounded-3xl bg-white/10 p-5 ring-1 ring-white/20">
             <div className="text-xs font-semibold uppercase tracking-widest text-teal-200">The Missing Guardrail</div>
-            <p className="mt-2 text-lg font-semibold text-white">
+            <p className="mt-1.5 text-base font-semibold text-white">
               Catch every missing proof <em>before</em> hitting Submit — without forcing doctors onto laptops.
             </p>
-            <p className="mt-2 text-sm text-teal-50/85">
+            <p className="mt-1.5 text-sm text-teal-50/85">
               20-second voice or lab-PDF OCR + deterministic IRDAI/NHA rulebooks + 1-tap mobile physician sign-off.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white p-6 text-teal-950 shadow-soft">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white p-5 text-teal-950 shadow-soft lg:flex-nowrap">
+          <div className="min-w-0">
             <div className="text-xs font-bold uppercase tracking-widest text-teal-700">Live Product Walkthrough</div>
-            <div className="mt-1 font-display text-2xl sm:text-3xl">
+            <div className="mt-1 font-display text-xl sm:text-2xl">
               Let’s see how Ramesh Shetty’s ₹26,500 claim goes from 45% → 95% live
             </div>
           </div>
-          <div className="flex flex-wrap gap-3">
-            <LinkButton href="/#/app" size="lg">
+          <div className="flex shrink-0 flex-wrap gap-2.5">
+            <LinkButton href="/#/app">
               <Icon name="mic" className="size-4" /> Launch Live Demo <Icon name="arrow" className="size-4" />
             </LinkButton>
-            <LinkButton href="/rulebooks" variant="outline" size="lg">
+            <LinkButton href="/rulebooks" variant="outline">
               Rulebooks
             </LinkButton>
           </div>
@@ -300,7 +300,7 @@ export default function PresentPage() {
       {isDark && <Rings className="pointer-events-none fixed -right-40 -top-40 size-[720px] opacity-55" />}
 
       {/* Minimal Presenter Top Bar */}
-      <header className="relative z-10 flex items-center justify-between px-6 py-5 lg:px-12">
+      <header className="relative z-10 flex items-center justify-between px-6 py-3.5 lg:px-12">
         <Logo light={isDark} />
         <div className="flex items-center gap-2">
           <div className="hidden items-center gap-1.5 sm:flex">
@@ -347,7 +347,7 @@ export default function PresentPage() {
       </header>
 
       {/* Main Slide Canvas */}
-      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-6 py-4 lg:px-12">
+      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-6 py-2 lg:px-12">
         <div className="flex items-center gap-3">
           <span
             className={cx(
@@ -363,8 +363,8 @@ export default function PresentPage() {
         </div>
 
         <h1
-          className="mt-4 max-w-5xl font-display leading-[1.02] tracking-tight"
-          style={{ fontSize: 'clamp(34px, 4.4vw, 60px)' }}
+          className="mt-2.5 max-w-5xl font-display leading-[1.02] tracking-tight"
+          style={{ fontSize: 'clamp(28px, 3.6vw, 48px)' }}
         >
           {slide.headline}
         </h1>
@@ -373,7 +373,7 @@ export default function PresentPage() {
       </main>
 
       {/* Bottom Slide Controls */}
-      <footer className="relative z-10 flex items-center justify-between px-6 py-5 lg:px-12">
+      <footer className="relative z-10 flex items-center justify-between px-6 py-3.5 lg:px-12">
         <div className={cx('text-xs font-medium', isDark ? 'text-teal-100/80' : 'text-muted')}>
           Use ← / → or Spacebar to switch slides · {idx + 1} of {SLIDES.length}
         </div>
