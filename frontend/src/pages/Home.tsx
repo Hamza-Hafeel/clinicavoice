@@ -9,6 +9,7 @@ const nav = [
   { href: '#claim-check', label: 'Claim check' },
   { href: '#safety', label: 'Safety' },
   { href: '/plans', label: 'Plans & Features' },
+  { href: '/rulebooks', label: 'Rulebooks' },
   { href: '#faq', label: 'FAQ' },
 ]
 
