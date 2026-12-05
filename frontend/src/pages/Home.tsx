@@ -156,26 +156,26 @@ function SlideClaims({ active }: { active: boolean }) {
     <div className="absolute inset-0 bg-teal-banner">
       <Rings className="absolute -right-40 -top-40 size-[700px] animate-spin-slow" />
       <svg viewBox="0 0 1440 820" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
-        <path d="M-40 820C120 560 420 470 760 560s560 40 720-120v380Z" fill="#fff" fillOpacity=".1" />
-        <path d="M-40 820C160 620 440 560 760 640s520 20 720-90v270Z" fill="#fff" />
+        <path d="M-40 820C140 660 440 600 780 670s500 30 700-80v230Z" fill="#fff" fillOpacity=".1" />
+        <path d="M-40 820C180 710 460 665 780 725s480 20 700-65v160Z" fill="#fff" />
       </svg>
-      <div className="relative mx-auto grid h-full max-w-7xl items-center gap-8 px-5 pt-20 pb-28 lg:grid-cols-2 lg:px-8 lg:pb-24">
-        <div className={cx('order-2 flex justify-center pb-6 lg:order-1 lg:pb-0 lg:pt-16', active && 'animate-rise')}>
+      <div className="relative mx-auto grid h-full max-w-7xl items-center gap-6 px-5 pt-24 pb-28 lg:grid-cols-2 lg:px-8">
+        <div className={cx('order-2 hidden justify-center lg:flex lg:order-1 lg:pt-8', active && 'animate-rise')}>
           <PacketBox />
         </div>
-        <div className="order-1 text-white lg:order-2 pb-4 lg:pb-8">
+        <div className="order-1 text-white lg:order-2 lg:pb-12">
           <div className={active ? 'animate-rise' : ''} style={{ animationDelay: '.1s' }}>
             <Kicker light>Cashless pre-auth readiness</Kicker>
           </div>
-          <h2 className={cx('mt-5 font-display leading-[0.92] tracking-tight', active && 'animate-rise')} style={{ fontSize: 'clamp(52px, 7.4vw, 104px)', animationDelay: '.2s' }}>
+          <h2 className={cx('mt-4 font-display leading-[0.96] tracking-tight', active && 'animate-rise')} style={{ fontSize: 'clamp(40px, 4.8vw, 68px)', animationDelay: '.2s' }}>
             Claims Clear<span className="font-sans font-bold">.</span>
             <br />
             Cash Flows<span className="font-sans font-bold">.</span>
           </h2>
-          <p className={cx('mt-6 max-w-md text-lg leading-relaxed text-teal-50/90', active && 'animate-rise')} style={{ animationDelay: '.32s' }}>
+          <p className={cx('mt-4 max-w-md text-base leading-relaxed text-teal-50/95 sm:text-lg', active && 'animate-rise')} style={{ animationDelay: '.32s' }}>
             Every note is checked against Star Health, HDFC ERGO and New India Assurance checklists. Missing vitals or lab proofs are caught before submission, not weeks later.
           </p>
-          <div className={cx('mt-8', active && 'animate-rise')} style={{ animationDelay: '.42s' }}>
+          <div className={cx('mt-6', active && 'animate-rise')} style={{ animationDelay: '.42s' }}>
             <LinkButton href="#claim-check" variant="white" size="lg">
               Try the claim check <Icon name="arrow" className="size-4" />
             </LinkButton>
@@ -217,7 +217,7 @@ function SlidePrecision({ active }: { active: boolean }) {
             <Seal value="95%" label="TPA ready" className="size-[72px]" />
             <div>
               <div className="font-display text-2xl">Doctor Locked</div>
-              <p className="mt-2 text-sm leading-relaxed text-teal-50/90">No prescription or note is final until the attending physician approves and signs off.</p>
+              <p className="mt-2 text-sm leading-relaxed text-teal-50/90">No clinical note or TPA pre-auth packet is final until the attending physician approves and signs off.</p>
             </div>
           </div>
         </div>
