@@ -142,6 +142,7 @@ export default function Workspace() {
   const recRef = useRef<SpeechRec | null>(null)
   const liveSegmentsRef = useRef<TranscriptSegment[]>([])
   const proofInputRef = useRef<HTMLInputElement | null>(null)
+  const addendumInputRef = useRef<HTMLInputElement | null>(null)
   const transcriptBoxRef = useRef<HTMLDivElement | null>(null)
 
   const isGoogleAuthed = Boolean(auth?.authenticated && auth.user?.clinic_id)
@@ -581,6 +582,21 @@ export default function Workspace() {
   const checkedItems = activeEnc?.tpa_audit?.checked_items || []
   const isSigned = Boolean(activeEnc?.guardrails?.doctor_signed_off)
   const hasSoap = Boolean(activeEnc?.soap?.subjective)
+  const rawRisk = activeEnc?.tpa_audit?.estimated_deduction_at_risk_inr ?? 0
+  const riskAmount =
+    missingItems.length > 0 || readiness < 85
+      ? rawRisk > 0
+        ? rawRisk
+        : Math.round(((activeEnc?.estimated_bill_inr || 0) * Math.max(15, 100 - readiness)) / 100)
+      : 0
+  const isPacketComplete = isSigned && missingItems.length === 0 && readiness >= 85
+  const prefillMissingItem = (item: string) => {
+    setAddendum((prev) => {
+      const hint = `${item}: `
+      return prev.trim() ? `${prev.trim()}; ${hint}` : hint
+    })
+    setTimeout(() => addendumInputRef.current?.focus(), 20)
+  }
   const initials = (activeEnc?.patient_name || 'RS')
     .split(' ')
     .map((w) => w[0])
@@ -664,8 +680,11 @@ export default function Workspace() {
         {encounters.map((q) => {
           const active = q.id === activeEnc?.id
           const r = q.tpa_audit?.claim_readiness_pct ?? 0
+          const qMissing = q.tpa_audit?.missing_items?.length ?? 0
           const badge = q.guardrails?.doctor_signed_off
-            ? 'Signed'
+            ? !isDoctor && (r < 85 || qMissing > 0)
+              ? `${r}% Proof Needed`
+              : 'Signed'
             : isDoctor
             ? q.soap?.subjective
               ? 'Sign-Off Needed'
@@ -866,7 +885,7 @@ export default function Workspace() {
                   )}
                 >
                   {t.idx === 0 && hasSoap && step !== 0 && <Icon name="check" className="size-3.5 text-emerald-600" strokeWidth={2.8} />}
-                  {t.idx === 1 && isSigned && step !== 1 && <Icon name="check" className="size-3.5 text-emerald-600" strokeWidth={2.8} />}
+                  {t.idx === 1 && isPacketComplete && step !== 1 && <Icon name="check" className="size-3.5 text-emerald-600" strokeWidth={2.8} />}
                   <span>{t.label}</span>
                 </button>
               ))}
@@ -876,9 +895,9 @@ export default function Workspace() {
               <span className="rounded-lg bg-white px-2.5 py-1 font-medium ring-1 ring-teal-100">
                 TPA Readiness: <strong className={readiness >= 85 ? 'text-emerald-700' : 'text-amber-700'}>{readiness}%</strong>
               </span>
-              {missingItems.length > 0 && (
+              {(missingItems.length > 0 || readiness < 85) && (
                 <span className="rounded-lg bg-white px-2.5 py-1 font-medium ring-1 ring-teal-100">
-                  At Risk: <strong className="text-[#b9402f]">{inr(activeEnc.tpa_audit?.estimated_deduction_at_risk_inr || 0)}</strong>
+                  At Risk: <strong className="text-[#b9402f]">{inr(riskAmount)}</strong>
                 </span>
               )}
             </div>
@@ -911,14 +930,21 @@ export default function Workspace() {
                 right={liveCallState === 'live' ? <WaveBars n={6} /> : undefined}
               />
 
-              {missingItems.length > 0 && !isSigned && (
+              {missingItems.length > 0 && (
                 <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-teal-950">
-                  <div className="font-semibold text-amber-900">Clinical Details Needed from Floor:</div>
+                  <div className="font-semibold text-amber-900">
+                    {isSigned ? 'Additional Clinical Details Needed for Complete Packet:' : 'Clinical Details Needed from Floor:'}
+                  </div>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4 text-amber-950">
                     {missingItems.map((m, i) => (
                       <li key={i}>{m}</li>
                     ))}
                   </ul>
+                  {isSigned && (
+                    <div className="mt-2 text-[11px] font-medium text-amber-900">
+                      Speak/type the missing findings below or upload a lab PDF, then click <strong>Structure Clinical Note</strong> to update and re-sign.
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1288,12 +1314,12 @@ export default function Workspace() {
               <Card className="flex flex-col items-center p-6">
                 <ReadinessRing value={readiness} size={170} label={readiness >= 85 ? 'Ready for TPA' : 'Claim readiness'} />
                 <div className="mt-2 text-xs font-medium text-muted">Denial risk: {100 - readiness}%</div>
-                <div className={cx('mt-4 w-full rounded-xl p-4 text-center', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
+                <div className={cx('mt-4 w-full rounded-xl p-4 text-center', missingItems.length > 0 || readiness < 85 ? 'bg-alert-soft' : 'bg-ok-soft')}>
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                    {missingItems.length ? 'Est. claim value at risk' : 'Claim value protected'}
+                    {missingItems.length > 0 || readiness < 85 ? 'Est. claim value at risk' : 'Claim value protected'}
                   </div>
-                  <div className={cx('mt-1 text-2xl font-bold', missingItems.length ? 'text-[#b9402f]' : 'text-[#0c7a5d]')}>
-                    {inr(missingItems.length ? activeEnc.tpa_audit?.estimated_deduction_at_risk_inr : activeEnc.estimated_bill_inr)}
+                  <div className={cx('mt-1 text-2xl font-bold', missingItems.length > 0 || readiness < 85 ? 'text-[#b9402f]' : 'text-[#0c7a5d]')}>
+                    {inr(missingItems.length > 0 || readiness < 85 ? riskAmount : activeEnc.estimated_bill_inr)}
                   </div>
                 </div>
                 {(() => {
@@ -1351,36 +1377,59 @@ export default function Workspace() {
                     </li>
                   ))}
                   {missingItems.map((item, idx) => (
-                    <li key={`miss-${idx}`} className="flex items-center gap-3 rounded-xl bg-alert-soft px-4 py-2.5 text-sm">
-                      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-alert text-white">
-                        <Icon name="x" className="size-3.5" strokeWidth={3} />
-                      </span>
-                      <span className="font-medium text-teal-950">{item}</span>
+                    <li key={`miss-${idx}`}>
+                      <button
+                        type="button"
+                        onClick={() => prefillMissingItem(item)}
+                        className="flex w-full items-center justify-between gap-3 rounded-xl bg-alert-soft px-4 py-2.5 text-left text-sm transition hover:ring-1 hover:ring-amber-400"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-alert text-white">
+                            <Icon name="x" className="size-3.5" strokeWidth={3} />
+                          </span>
+                          <span className="font-medium text-teal-950">{item}</span>
+                        </div>
+                        <span className="shrink-0 rounded-md bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-teal-900 ring-1 ring-amber-200">
+                          + Fill
+                        </span>
+                      </button>
                     </li>
                   ))}
                 </ul>
               </Card>
 
-              {!isSigned ? (
+              {(!isSigned || missingItems.length > 0 || readiness < 85) && (
                 <Card className="p-6">
-                  <CardHeader title="Resolve Missing Proofs &amp; Get Physician Sign-Off" />
+                  <CardHeader
+                    title={isSigned ? 'Fill Missing Audit Proofs (Unlocks for Quick Re-Sign)' : 'Resolve Missing Proofs & Get Physician Sign-Off'}
+                    subtitle={
+                      isSigned
+                        ? 'Adding vitals, diagnosis, plan, or a lab PDF automatically updates the note and prompts a 1-tap physician re-sign.'
+                        : 'Click any red missing item above to pre-fill, upload a lab PDF / slip photo, or ping the doctor on rounds.'
+                    }
+                  />
                   <div className="flex flex-col gap-3 sm:flex-row">
                     <input
+                      ref={addendumInputRef}
                       value={addendum}
                       onChange={(e) => setAddendum(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && verifyAddendum()}
-                      placeholder="e.g. BP 102/70, HR 98, Temp 101.6F, NS1 positive & formal CBC attached"
+                      placeholder="Type missing vitals, working diagnosis, admission plan, or CBC/NS1 result…"
                       className="h-11 flex-1 rounded-xl border border-teal-200 bg-[#f9fcfc] px-4 text-sm text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
                     />
                     <Button variant="outline" onClick={() => verifyAddendum()} disabled={!addendum.trim() || auditing}>
-                      {auditing ? 'Checking…' : 'Verify addendum'}
+                      {auditing ? 'Re-Auditing…' : 'Verify addendum'}
                     </Button>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-3 text-xs text-teal-950">
                     <div className="flex items-center gap-2 font-semibold">
                       <Icon name="phone" className="size-4 text-teal-700" />
-                      <span>Physician sign-off required before packet export (send to doctor’s phone in 1 tap).</span>
+                      <span>
+                        {isSigned
+                          ? 'Need the doctor to dictate missing vitals/diagnosis or re-sign after updates? Send a 1-tap mobile link.'
+                          : 'Physician sign-off required before final packet export (send to doctor’s phone in 1 tap).'}
+                      </span>
                     </div>
                     <button
                       type="button"
@@ -1398,7 +1447,7 @@ export default function Workspace() {
                     </Button>
                     <Button onClick={openDoctorMobileShare} disabled={pingLoading}>
                       <Icon name="phone" className="size-4" />
-                      {pingLoading ? 'Creating Mobile Link…' : 'Ping Doctor on Mobile to Sign Off'}
+                      {pingLoading ? 'Creating Mobile Link…' : 'Ping Doctor on Mobile'}
                     </Button>
                     {missingItems.length > 0 && (
                       <Button
@@ -1407,7 +1456,7 @@ export default function Workspace() {
                         onClick={() =>
                           verifyAddendum(
                             SAMPLE_PROOFS[activeEnc.id] ||
-                              'Baseline vitals recorded (BP 118/76, HR 88, Temp 99.8F) and formal diagnostic lab report attached.',
+                              'Baseline vitals recorded (BP 118/76, HR 88, Temp 99.8F), working diagnosis & inpatient admission plan documented, and formal diagnostic lab report attached.',
                           )
                         }
                       >
@@ -1416,21 +1465,26 @@ export default function Workspace() {
                     )}
                   </div>
                 </Card>
-              ) : (
-                <Card className="border-emerald-200 bg-emerald-50/40 p-6">
+              )}
+
+              {isSigned && (
+                <Card className={cx('p-6', isPacketComplete ? 'border-emerald-200 bg-emerald-50/40' : 'border-amber-200 bg-amber-50/40')}>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <Pill tone="ok">
-                        <Icon name="lock" className="size-3.5" /> Signed &amp; Locked
+                      <Pill tone={isPacketComplete ? 'ok' : 'amber'}>
+                        <Icon name="lock" className="size-3.5" /> {isPacketComplete ? 'Signed & Locked' : `Signed Early · Incomplete (${readiness}%)`}
                       </Pill>
-                      <h3 className="mt-2.5 text-xl font-bold text-teal-950">Cashless Pre-Auth Packet Ready</h3>
+                      <h3 className="mt-2.5 text-xl font-bold text-teal-950">
+                        {isPacketComplete ? 'Cashless Pre-Auth Packet Ready' : 'Draft Signed — Fill Missing Proofs Above Before Submission'}
+                      </h3>
                       <p className="mt-1 text-xs text-muted">
                         Approved by {activeEnc.guardrails?.signed_by || activeClinic.attending_doctor}
+                        {!isPacketComplete ? ` · ${missingItems.length} insurer item${missingItems.length === 1 ? '' : 's'} still pending` : ''}
                       </p>
                     </div>
                     <div className="no-print flex flex-wrap gap-2">
-                      <Button size="sm" onClick={() => downloadPdf(false)}>
-                        <Icon name="doc" className="size-4" /> Download A4 PDF
+                      <Button size="sm" variant={isPacketComplete ? 'primary' : 'outline'} onClick={() => downloadPdf(false)}>
+                        <Icon name="doc" className="size-4" /> {isPacketComplete ? 'Download A4 PDF' : 'Download Draft PDF'}
                       </Button>
                       <Button variant="outline" size="sm" onClick={() => downloadPdf(true)}>
                         <Icon name="printer" className="size-4" /> View / Print PDF

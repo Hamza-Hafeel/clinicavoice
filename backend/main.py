@@ -583,9 +583,13 @@ def list_encounters(request: Request, clinic_id: Optional[str] = Query(default=N
         }
     items = db.list_encounters(clinic_id=eff_clinic)
     total_at_risk = sum(
-        (e.get("tpa_audit", {}).get("estimated_deduction_at_risk_inr", 0) or 0)
+        (
+            (e.get("tpa_audit", {}).get("estimated_deduction_at_risk_inr", 0) or 0)
+            or round((e.get("estimated_bill_inr", 0) or 0) * max(15, 100 - (e.get("tpa_audit", {}).get("claim_readiness_pct", 0) or 0)) / 100)
+        )
         for e in items
-        if not e.get("guardrails", {}).get("doctor_signed_off", False)
+        if (e.get("tpa_audit", {}).get("claim_readiness_pct", 0) or 0) < 85
+        or len(e.get("tpa_audit", {}).get("missing_items", []) or []) > 0
     )
     ready_count = sum(1 for e in items if (e.get("tpa_audit", {}).get("claim_readiness_pct", 0) or 0) >= 85)
     return {
@@ -727,10 +731,17 @@ def _apply_bedrock_analysis(encounter: dict[str, Any], intake_text: str, doctor_
     encounter["suggested_medications"] = result.get("suggested_medications", encounter.get("suggested_medications", []))
     encounter["intake"]["triage_level"] = result.get("triage_level", encounter["intake"].get("triage_level", "Routine"))
     encounter["intake"]["red_flags"] = result.get("red_flags", encounter["intake"].get("red_flags", []))
+    model_risk = int(tpa.get("estimated_deduction_at_risk_inr", 0) or 0)
+    fallback_risk = min(
+        encounter["estimated_bill_inr"],
+        round(encounter["estimated_bill_inr"] * max(15, 100 - readiness) / 100),
+    )
+    computed_risk = 0 if (self_pay or readiness >= 85) else (model_risk if model_risk > 0 else fallback_risk)
+
     encounter["tpa_audit"] = {
         "claim_readiness_pct": 100 if self_pay else readiness,
         "denial_risk_pct": 0 if self_pay else denial,
-        "estimated_deduction_at_risk_inr": 0 if (self_pay or readiness >= 85) else int(tpa.get("estimated_deduction_at_risk_inr", encounter["estimated_bill_inr"] // 2)),
+        "estimated_deduction_at_risk_inr": computed_risk,
         "rule_reference": tpa.get("rule_reference", encounter["tpa_audit"].get("rule_reference", "")),
         "checked_items": tpa.get("checked_items", []),
         "missing_items": [] if self_pay else tpa.get("missing_items", []),
@@ -797,6 +808,7 @@ def analyze_encounter(encounter_id: str, body: AnalyzeTranscriptBody, request: R
     if body.doctor_dictation is not None:
         cleaned_doc = _clean_stt_text(body.doctor_dictation)
         enc["doctor_dictation"] = cleaned_doc or body.doctor_dictation.strip()
+    enc["guardrails"]["doctor_signed_off"] = False
 
     try:
         return _apply_bedrock_analysis(
