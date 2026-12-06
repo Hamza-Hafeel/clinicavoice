@@ -324,16 +324,6 @@ export default function PresentPage() {
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            className={cx(
-              'rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
-              isDark ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-white text-teal-900 ring-1 ring-teal-200 hover:bg-teal-50',
-            )}
-          >
-            {fullscreen ? 'Exit Fullscreen' : 'Fullscreen (F)'}
-          </button>
           <a
             href="/#/app"
             className={cx(
@@ -371,39 +361,6 @@ export default function PresentPage() {
 
         {slide.render()}
       </main>
-
-      {/* Bottom Slide Controls */}
-      <footer className="relative z-10 flex items-center justify-between px-6 py-3.5 lg:px-12">
-        <div className={cx('text-xs font-medium', isDark ? 'text-teal-100/80' : 'text-muted')}>
-          Use ← / → or Spacebar to switch slides · {idx + 1} of {SLIDES.length}
-        </div>
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={prev}
-            disabled={idx === 0}
-            aria-label="Previous slide"
-            className={cx(
-              'inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition disabled:opacity-35',
-              isDark ? 'bg-white/15 text-white hover:bg-white/25' : 'bg-white text-teal-900 ring-1 ring-teal-200 hover:bg-teal-50',
-            )}
-          >
-            <Icon name="left" className="size-4" /> Prev
-          </button>
-          <button
-            type="button"
-            onClick={next}
-            disabled={idx === SLIDES.length - 1}
-            aria-label="Next slide"
-            className={cx(
-              'inline-flex h-10 items-center gap-1.5 rounded-full px-5 text-sm font-semibold transition disabled:opacity-35',
-              isDark ? 'bg-white text-teal-900 hover:bg-teal-50' : 'bg-teal-700 text-white hover:bg-teal-800',
-            )}
-          >
-            Next <Icon name="right" className="size-4" />
-          </button>
-        </div>
-      </footer>
     </div>
   )
 }
