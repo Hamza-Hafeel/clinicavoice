@@ -18,9 +18,9 @@ import {
   logoutAuth,
   resetEncounter,
   resolveEncounterGap,
-  sendEncounterForBilling,
   signOffEncounter,
   startVoiceSession,
+  switchAuthView,
   updateClinicPlan,
   uploadEncounterProof,
   type AuthSession,
@@ -121,8 +121,6 @@ export default function Workspace() {
   const [addenda, setAddenda] = useState<string[]>([])
   const [auditing, setAuditing] = useState(false)
   const [signing, setSigning] = useState(false)
-  const [sendingBilling, setSendingBilling] = useState(false)
-  const [billSentByEnc, setBillSentByEnc] = useState<Record<string, boolean>>({})
   const [auditOpen, setAuditOpen] = useState(false)
   const [uploadingProof, setUploadingProof] = useState(false)
   const [pingLoading, setPingLoading] = useState(false)
@@ -166,7 +164,7 @@ export default function Workspace() {
     default_language: 'Kannada',
     attending_doctor: 'Dr. Arvind Kamath',
     billing_officer: 'Priya Nair',
-    reception_desk: 'OPD Reception 1',
+    reception_desk: 'Admission Desk',
   }
 
   const refreshAll = useCallback(async () => {
@@ -208,9 +206,6 @@ export default function Workspace() {
   const activeEnc = encounters.find((e) => e.id === selectedId) || encounters[0] || null
   const selfPay = isSelfPayInsurer(activeEnc?.insurer)
   const isDoctorRole = staffRole === 'doctor'
-  const billSentToReception = Boolean(
-    activeEnc && (billSentByEnc[activeEnc.id] || activeEnc.status === 'sent_to_reception'),
-  )
 
   useEffect(() => {
     if (isDoctorRole && step === 2) {
@@ -437,11 +432,7 @@ export default function Workspace() {
       setEncounters((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
       setSoapState('done')
       await refreshAll()
-      setNotice(
-        isSelfPayInsurer(updated.insurer)
-          ? 'Bedrock SOAP note generated · Self-Pay OPD ready for sign-off'
-          : `Bedrock SOAP & TPA audit complete · ${updated.tpa_audit.claim_readiness_pct}% ready`,
-      )
+      setNotice(`Bedrock SOAP & TPA audit complete · ${updated.tpa_audit.claim_readiness_pct}% ready`)
     } catch (err) {
       setSoapState('done')
       setNotice(err instanceof Error ? err.message : 'Bedrock analysis failed')
@@ -506,19 +497,13 @@ export default function Workspace() {
     }
   }
 
-  const handleSendForBilling = async () => {
-    if (!activeEnc) return
-    setSendingBilling(true)
-    try {
-      const updated = await sendEncounterForBilling(activeEnc.id, activeClinicId, staffRole)
-      setEncounters((prev) => prev.map((e) => (e.id === updated.id ? updated : e)))
-      setBillSentByEnc((prev) => ({ ...prev, [activeEnc.id]: true }))
-      await refreshAll()
-    } catch {
-      setBillSentByEnc((prev) => ({ ...prev, [activeEnc.id]: true }))
-    } finally {
-      setSendingBilling(false)
-      setNotice('The bill is sent successfully to the reception')
+  const handleSwitchWorkspaceRole = async (nextRole: StaffRole) => {
+    setStaffRole(nextRole)
+    if (isGoogleAuthed) {
+      try {
+        const res = await switchAuthView(nextRole)
+        setAuth((prev) => (prev ? { ...prev, user: res.user } : prev))
+      } catch {}
     }
   }
 
@@ -641,7 +626,7 @@ export default function Workspace() {
           resource: {
             resourceType: 'Composition',
             status: activeEnc.guardrails?.doctor_signed_off ? 'final' : 'preliminary',
-            title: 'OPD Consultation Note',
+            title: 'IPD Admission & Cashless Pre-Auth Note',
             author: [{ display: activeEnc.guardrails?.signed_by || activeClinic.attending_doctor }],
           },
         },
@@ -922,10 +907,18 @@ export default function Workspace() {
             )}
 
             {isGoogleAuthed && auth?.user ? (
-              <div className="inline-flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-1 text-xs font-semibold text-teal-950">
+              <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-1 text-xs font-semibold text-teal-950">
                 {auth.user.picture && <img src={auth.user.picture} alt="" className="size-5 rounded-full" />}
-                <span>{auth.user.staff_name || auth.user.name}</span>
-                <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] uppercase text-white">{auth.user.role}</span>
+                <span>{auth.user.name || auth.user.staff_name}</span>
+                <select
+                  aria-label="Workspace view role"
+                  value={staffRole}
+                  onChange={(e) => handleSwitchWorkspaceRole(e.target.value as StaffRole)}
+                  className="cursor-pointer rounded bg-teal-700 px-2 py-0.5 text-[11px] font-semibold text-white outline-none"
+                >
+                  <option value="billing">TPA Helpdesk</option>
+                  <option value="doctor">Doctor · Clinical</option>
+                </select>
                 <button onClick={handleLogout} className="ml-1 text-muted hover:text-teal-950 underline">
                   Sign out
                 </button>
@@ -1329,26 +1322,6 @@ export default function Workspace() {
                 </div>
               )}
 
-              {soapState === 'idle' && selfPay && activeEnc && (
-                <div className="mt-5 rounded-xl bg-ok-soft p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-4">
-                    <div>
-                      <div className="text-sm font-semibold text-teal-950">No Insurance · Self-Pay OPD Billing</div>
-                      <div className="text-xs text-muted">No TPA pre-auth required · Direct billing at reception</div>
-                    </div>
-                    <Button size="sm" onClick={handleSendForBilling} disabled={sendingBilling}>
-                      {sendingBilling ? 'Sending…' : 'Send for billing'}
-                    </Button>
-                  </div>
-                  {billSentToReception && (
-                    <div className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-900" role="status">
-                      <Icon name="check" className="size-4 text-emerald-700" strokeWidth={2.5} />
-                      The bill is sent successfully to the reception
-                    </div>
-                  )}
-                </div>
-              )}
-
               {soapState === 'loading' && (
                 <div className="space-y-3">
                   {[0, 1, 2, 3].map((i) => (
@@ -1465,48 +1438,34 @@ export default function Workspace() {
             <div className="grid gap-6 xl:grid-cols-[320px_1fr]">
               {/* Left Summary Column */}
               <div className="space-y-5">
-                {selfPay ? (
-                  <Card className="p-6">
-                    <CardHeader title="Payment & Billing Mode" subtitle="Direct cash / UPI OPD visit" right={<Pill tone="ok">No Insurer</Pill>} />
-                    <div className="rounded-xl bg-teal-50 p-4 text-center ring-1 ring-teal-100">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">Billing Mode</div>
-                      <div className="mt-1 text-2xl font-bold text-teal-900">Direct Self-Pay</div>
-                      <div className="mt-1 text-xs font-medium text-emerald-700">No Insurance · No TPA Claim</div>
+                <Card className="flex flex-col items-center p-6">
+                  <ReadinessRing value={readiness} size={180} label={readiness >= 85 ? 'Ready for TPA' : 'Claim readiness'} />
+                  <div className="mt-2 text-xs font-medium text-muted">Denial risk: {100 - readiness}%</div>
+                  <div className={cx('mt-4 w-full rounded-xl p-4 text-center', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                      {missingItems.length ? 'Est. claim value at risk' : 'Claim value protected'}
                     </div>
-                    <p className="mt-4 text-xs leading-relaxed text-muted">
-                      Self-pay patient — insurance TPA pre-auth rules are automatically bypassed. Only clinician approval is required before printing the OPD summary.
-                    </p>
-                  </Card>
-                ) : (
-                  <Card className="flex flex-col items-center p-6">
-                    <ReadinessRing value={readiness} size={180} label={readiness >= 85 ? 'Ready for TPA' : 'Claim readiness'} />
-                    <div className="mt-2 text-xs font-medium text-muted">Denial risk: {100 - readiness}%</div>
-                    <div className={cx('mt-4 w-full rounded-xl p-4 text-center', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                        {missingItems.length ? 'Est. claim value at risk' : 'Claim value protected'}
-                      </div>
-                      <div className={cx('mt-1 text-2xl font-bold', missingItems.length ? 'text-[#b9402f]' : 'text-[#0c7a5d]')}>
-                        {inr(missingItems.length ? activeEnc.tpa_audit?.estimated_deduction_at_risk_inr : activeEnc.estimated_bill_inr)}
-                      </div>
+                    <div className={cx('mt-1 text-2xl font-bold', missingItems.length ? 'text-[#b9402f]' : 'text-[#0c7a5d]')}>
+                      {inr(missingItems.length ? activeEnc.tpa_audit?.estimated_deduction_at_risk_inr : activeEnc.estimated_bill_inr)}
                     </div>
-                    {(() => {
-                      const rent = activeEnc.room_rent_per_day ?? 4000
-                      const cap = activeEnc.policy_room_cap_per_day ?? 5000
-                      const exceeds = rent > cap
-                      return (
-                        <div className={cx('mt-3 w-full rounded-xl p-3 text-left text-xs ring-1', exceeds ? 'bg-amber-50 text-amber-950 ring-amber-200' : 'bg-teal-50/70 text-teal-950 ring-teal-100')}>
-                          <div className="flex items-center justify-between font-semibold">
-                            <span>Room-Rent Cap Check</span>
-                            <Pill tone={exceeds ? 'amber' : 'ok'}>{exceeds ? 'Exceeds Cap' : 'Within Cap'}</Pill>
-                          </div>
-                          <div className="mt-1 text-[11px] text-muted">
-                            {activeEnc.ward_category || 'Semi-Private Ward'} ({inr(rent)}/d vs {inr(cap)}/d cap)
-                          </div>
+                  </div>
+                  {(() => {
+                    const rent = activeEnc.room_rent_per_day ?? 4000
+                    const cap = activeEnc.policy_room_cap_per_day ?? 5000
+                    const exceeds = rent > cap
+                    return (
+                      <div className={cx('mt-3 w-full rounded-xl p-3 text-left text-xs ring-1', exceeds ? 'bg-amber-50 text-amber-950 ring-amber-200' : 'bg-teal-50/70 text-teal-950 ring-teal-100')}>
+                        <div className="flex items-center justify-between font-semibold">
+                          <span>Room-Rent Cap Check</span>
+                          <Pill tone={exceeds ? 'amber' : 'ok'}>{exceeds ? 'Exceeds Cap' : 'Within Cap'}</Pill>
                         </div>
-                      )
-                    })()}
-                  </Card>
-                )}
+                        <div className="mt-1 text-[11px] text-muted">
+                          {activeEnc.ward_category || 'Semi-Private Ward'} ({inr(rent)}/d vs {inr(cap)}/d cap)
+                        </div>
+                      </div>
+                    )
+                  })()}
+                </Card>
 
                 <Card className="flex items-center gap-3 p-4">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700">
@@ -1524,109 +1483,85 @@ export default function Workspace() {
 
               {/* Right Action Column */}
               <div className="space-y-5">
-                {!selfPay && (
-                  <Card className="p-6">
-                    <CardHeader
-                      title={`${activeEnc.insurer} Pre-Auth Checklist`}
-                      subtitle={activeEnc.tpa_audit?.rule_reference || 'Cashless Documentation Audit'}
-                      right={auditing ? <Pill>Checking…</Pill> : missingItems.length ? <Pill tone="alert">{missingItems.length} missing</Pill> : <Pill tone="ok">Complete</Pill>}
-                    />
-                    <ul className="space-y-2">
-                      {checkedItems.map((item, idx) => (
-                        <li key={`ok-${idx}`} className="flex items-center gap-3 rounded-xl bg-teal-50/70 px-4 py-2.5 text-sm">
-                          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-600 text-white">
-                            <Icon name="check" className="size-3.5" strokeWidth={3} />
-                          </span>
-                          <span className="font-medium text-teal-950">{item}</span>
-                        </li>
-                      ))}
-                      {missingItems.map((item, idx) => (
-                        <li key={`miss-${idx}`} className="flex items-center gap-3 rounded-xl bg-alert-soft px-4 py-2.5 text-sm">
-                          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-alert text-white">
-                            <Icon name="x" className="size-3.5" strokeWidth={3} />
-                          </span>
-                          <span className="font-medium text-teal-950">{item}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </Card>
-                )}
+                <Card className="p-6">
+                  <CardHeader
+                    title={`${activeEnc.insurer} Pre-Auth Checklist`}
+                    subtitle={activeEnc.tpa_audit?.rule_reference || 'Cashless Documentation Audit'}
+                    right={auditing ? <Pill>Checking…</Pill> : missingItems.length ? <Pill tone="alert">{missingItems.length} missing</Pill> : <Pill tone="ok">Complete</Pill>}
+                  />
+                  <ul className="space-y-2">
+                    {checkedItems.map((item, idx) => (
+                      <li key={`ok-${idx}`} className="flex items-center gap-3 rounded-xl bg-teal-50/70 px-4 py-2.5 text-sm">
+                        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-600 text-white">
+                          <Icon name="check" className="size-3.5" strokeWidth={3} />
+                        </span>
+                        <span className="font-medium text-teal-950">{item}</span>
+                      </li>
+                    ))}
+                    {missingItems.map((item, idx) => (
+                      <li key={`miss-${idx}`} className="flex items-center gap-3 rounded-xl bg-alert-soft px-4 py-2.5 text-sm">
+                        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-alert text-white">
+                          <Icon name="x" className="size-3.5" strokeWidth={3} />
+                        </span>
+                        <span className="font-medium text-teal-950">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
 
                 {!isSigned ? (
                   <Card className="p-6">
-                    <CardHeader
-                      title={selfPay ? 'Physician Clinical Sign-off' : 'Add Missing Proof & Sign Off'}
-                    />
-                    {!selfPay && (
-                      <>
-                        <div className="flex flex-col gap-3 sm:flex-row">
-                          <input
-                            value={addendum}
-                            onChange={(e) => setAddendum(e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && verifyAddendum()}
-                            placeholder="e.g. BP 102/70, HR 98, Temp 101.6F, NS1 positive & formal CBC attached"
-                            className="h-11 flex-1 rounded-xl border border-teal-200 bg-[#f9fcfc] px-4 text-sm text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
-                          />
-                          <Button variant="outline" onClick={verifyAddendum} disabled={!addendum.trim() || auditing}>
-                            {auditing ? 'Checking…' : 'Verify addendum'}
-                          </Button>
-                        </div>
-                        {addenda.length > 0 && (
-                          <ul className="mt-3 space-y-1 text-xs text-muted">
-                            {addenda.map((a, i) => (
-                              <li key={i} className="flex items-center gap-2">
-                                <Icon name="doc" className="size-3.5 text-teal-700" /> {a}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </>
-                    )}
-
-                    {staffRole !== 'doctor' && (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-alert-soft px-4 py-3 text-xs text-teal-950">
-                        <div className="flex items-center gap-2 font-semibold">
-                          <Icon name="lock" className="size-4 text-alert" />
-                          <span>Doctor sign-off required — currently signed in as {staffRole}.</span>
-                        </div>
-                        {!isGoogleAuthed && (
-                          <button
-                            type="button"
-                            onClick={() => setStaffRole('doctor')}
-                            className="rounded-lg bg-white px-3 py-1.5 font-semibold text-teal-900 ring-1 ring-teal-200 hover:bg-teal-50"
-                          >
-                            Switch to Doctor
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    <div className={cx('flex flex-wrap gap-3', !selfPay && 'mt-5 border-t border-teal-100 pt-4')}>
-                      {!selfPay && (
-                        <Button variant="outline" onClick={() => proofInputRef.current?.click()} disabled={uploadingProof || auditing}>
-                          <Icon name="upload" className="size-4" />
-                          {uploadingProof ? 'Extracting PDF/Photo…' : 'Upload Lab PDF / Slip Photo'}
-                        </Button>
-                      )}
-                      {!selfPay && (
-                        <Button variant="outline" onClick={() => handlePingDoctor(true)} disabled={pingLoading}>
-                          <Icon name="phone" className="size-4" />
-                          {pingLoading ? 'Creating Mobile Link…' : 'Ping Doctor on Mobile'}
-                        </Button>
-                      )}
-                      {!selfPay && missingItems.length > 0 && (
-                        <Button onClick={applyMacro} disabled={auditing}>
-                          <Icon name="spark" className="size-4" /> Auto-fill missing vitals &amp; lab report
-                        </Button>
-                      )}
-                      <Button
-                        variant={!selfPay && missingItems.length ? 'outline' : 'primary'}
-                        disabled={(!selfPay && missingItems.length > 0) || auditing || signing || staffRole !== 'doctor'}
-                        onClick={handleSignOff}
-                      >
-                        <Icon name="check" className="size-4" />{' '}
-                        {signing ? 'Signing…' : selfPay ? 'Approve & generate OPD receipt' : 'Sign & clear claim'}
+                    <CardHeader title="Resolve Missing Proofs &amp; Request Doctor Sign-Off" />
+                    <div className="flex flex-col gap-3 sm:flex-row">
+                      <input
+                        value={addendum}
+                        onChange={(e) => setAddendum(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && verifyAddendum()}
+                        placeholder="e.g. BP 102/70, HR 98, Temp 101.6F, NS1 positive & formal CBC attached"
+                        className="h-11 flex-1 rounded-xl border border-teal-200 bg-[#f9fcfc] px-4 text-sm text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
+                      />
+                      <Button variant="outline" onClick={verifyAddendum} disabled={!addendum.trim() || auditing}>
+                        {auditing ? 'Checking…' : 'Verify addendum'}
                       </Button>
+                    </div>
+                    {addenda.length > 0 && (
+                      <ul className="mt-3 space-y-1 text-xs text-muted">
+                        {addenda.map((a, i) => (
+                          <li key={i} className="flex items-center gap-2">
+                            <Icon name="doc" className="size-3.5 text-teal-700" /> {a}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-3 text-xs text-teal-950">
+                      <div className="flex items-center gap-2 font-semibold">
+                        <Icon name="phone" className="size-4 text-teal-700" />
+                        <span>Final packet requires Attending Physician sign-off (sent via 1-Tap Mobile Link).</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchWorkspaceRole('doctor')}
+                        className="rounded-lg bg-white px-3 py-1.5 font-semibold text-teal-900 ring-1 ring-teal-200 hover:bg-teal-50"
+                      >
+                        Switch to Doctor View
+                      </button>
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap gap-3 border-t border-teal-100 pt-4">
+                      <Button variant="outline" onClick={() => proofInputRef.current?.click()} disabled={uploadingProof || auditing}>
+                        <Icon name="upload" className="size-4" />
+                        {uploadingProof ? 'Extracting PDF/Photo…' : 'Upload Lab PDF / Slip Photo'}
+                      </Button>
+                      <Button onClick={() => handlePingDoctor(true)} disabled={pingLoading}>
+                        <Icon name="phone" className="size-4" />
+                        {pingLoading ? 'Creating Mobile Link…' : 'Ping Doctor on Mobile to Sign Off'}
+                      </Button>
+                      {missingItems.length > 0 && (
+                        <Button variant="outline" onClick={applyMacro} disabled={auditing}>
+                          <Icon name="spark" className="size-4" /> Auto-fill sample vitals &amp; lab
+                        </Button>
+                      )}
                     </div>
 
                     {doctorPing && (
@@ -1681,7 +1616,7 @@ export default function Workspace() {
                           <Icon name="lock" className="size-3.5" /> Signed &amp; Locked
                         </Pill>
                         <h3 className="mt-2.5 text-xl font-bold text-teal-950">
-                          {selfPay ? 'OPD Consultation & Receipt Ready' : 'Cashless Pre-Auth Packet Ready'}
+                          Cashless Pre-Auth Packet Ready
                         </h3>
                         <p className="mt-1 text-xs text-muted">
                           Approved by {activeEnc.guardrails?.signed_by || activeClinic.attending_doctor} ·{' '}
@@ -2238,9 +2173,9 @@ function InviteMemberModal({
             <label className="block text-xs font-semibold text-teal-950">
               Assigned Role
               <select value={role} onChange={(e) => setRole(e.target.value as StaffRole)} className={field}>
-                <option value="doctor">Doctor</option>
-                <option value="billing">Billing / TPA Desk</option>
-                <option value="reception">Reception Desk</option>
+                <option value="billing">TPA Helpdesk Coordinator</option>
+                <option value="doctor">Attending Doctor</option>
+                <option value="reception">Admission Desk</option>
               </select>
             </label>
           </div>

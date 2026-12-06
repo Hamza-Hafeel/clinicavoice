@@ -164,6 +164,14 @@ export function logoutAuth() {
   return reqJson<{ status: string }>('/api/auth/logout', { method: 'POST' })
 }
 
+export function switchAuthView(role: StaffRole) {
+  return reqJson<{ status: string; user: AuthUser }>('/api/auth/switch-view', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role }),
+  })
+}
+
 export function fetchClinicMembers(clinicId?: string) {
   const q = clinicId ? `?clinic_id=${encodeURIComponent(clinicId)}` : ''
   return reqJson<{ members: ClinicMember[] }>(`/api/clinics/members${q}`)
@@ -192,6 +200,7 @@ export function createClinic(body: {
   billing_officer: string
   default_language?: string
   plan?: ClinicPlan
+  owner_role?: StaffRole
 }) {
   return reqJson<Clinic>('/api/clinics', {
     method: 'POST',

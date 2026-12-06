@@ -40,7 +40,7 @@ db.init_db()
 app = FastAPI(
     title="ClinicaVoice API",
     version="2.0.0",
-    description="Multi-tenant OPD voice triage, ambient scribe, and cashless pre-auth guardrail.",
+    description="Multi-tenant Hospital IPD voice dictation, lab OCR, and cashless TPA pre-auth guardrail.",
 )
 
 app.add_middleware(
@@ -207,6 +207,11 @@ class CreateClinicBody(BaseModel):
     billing_officer: str = "TPA Desk"
     default_language: str = "en-IN"
     plan: str = "pro"
+    owner_role: str = "billing"
+
+
+class SwitchViewBody(BaseModel):
+    role: str = "billing"
 
 
 class UpdateClinicPlanBody(BaseModel):
@@ -330,21 +335,6 @@ def auth_google_start(request: Request) -> RedirectResponse:
     return resp
 
 
-@app.post("/api/clinics/plan")
-def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
-    eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
-    if eff_role not in ("doctor", "billing"):
-        raise HTTPException(status_code=403, detail="Only Hospital Admin / Doctor or TPA Lead can change subscription plan")
-    target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
-    if not target_clinic or target_clinic == "__unassigned__":
-        raise HTTPException(status_code=400, detail="Valid clinic_id required")
-    updated = db.update_clinic_plan(target_clinic, body.plan, subscription_status="active")
-    if not updated:
-        raise HTTPException(status_code=404, detail="Clinic not found")
-    _log_trace("BILLING", f"Plan updated to {updated['plan'].upper()}", f"Clinic: {updated['name']} · Active", "PASS", clinic_id=target_clinic)
-    return updated
-
-
 @app.get("/api/auth/google/callback")
 async def auth_google_callback(request: Request, code: Optional[str] = None, state: Optional[str] = None, error: Optional[str] = None) -> RedirectResponse:
     if error:
@@ -397,7 +387,7 @@ async def auth_google_callback(request: Request, code: Optional[str] = None, sta
         "name": name,
         "picture": picture,
         "clinic_id": member["clinic_id"] if member else None,
-        "role": member["role"] if member else "doctor",
+        "role": member["role"] if member else "billing",
         "staff_name": member["staff_name"] if member else name,
     }
     target = "/#/app" if member else "/#/onboarding"
@@ -436,19 +426,24 @@ def auth_logout() -> JSONResponse:
     return resp
 
 
-@app.post("/api/clinics/plan")
-def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
-    eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
-    if eff_role not in ("doctor", "billing"):
-        raise HTTPException(status_code=403, detail="Only Hospital Admin / Doctor or TPA Lead can change subscription plan")
-    target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
-    if not target_clinic or target_clinic == "__unassigned__":
-        raise HTTPException(status_code=400, detail="Valid clinic_id required")
-    updated = db.update_clinic_plan(target_clinic, body.plan, subscription_status="active")
-    if not updated:
-        raise HTTPException(status_code=404, detail="Clinic not found")
-    _log_trace("BILLING", f"Plan updated to {updated['plan'].upper()}", f"Clinic: {updated['name']} · Active", "PASS", clinic_id=target_clinic)
-    return updated
+@app.post("/api/auth/switch-view")
+def auth_switch_view(body: SwitchViewBody, request: Request) -> JSONResponse:
+    session = _get_session(request)
+    if not session or session.get("auth_mode") != "google":
+        raise HTTPException(status_code=401, detail="Google authentication required")
+    next_role = body.role if body.role in ("billing", "doctor", "reception") else "billing"
+    updated_session = {**session, "role": next_role}
+    if session.get("clinic_id") and session.get("email"):
+        db.assign_membership(
+            email=str(session["email"]),
+            clinic_id=str(session["clinic_id"]),
+            role=next_role,
+            staff_name=str(session.get("staff_name") or session.get("name") or ""),
+            invited_by=str(session["email"]),
+        )
+    resp = JSONResponse({"status": "ok", "user": updated_session})
+    _set_session_cookie(resp, updated_session)
+    return resp
 
 
 @app.get("/api/clinics/members")
@@ -519,20 +514,22 @@ def create_clinic(body: CreateClinicBody, request: Request) -> JSONResponse:
         "default_language": body.default_language,
         "attending_doctor": body.attending_doctor.strip() or "Attending Physician",
         "billing_officer": body.billing_officer.strip() or "TPA Desk",
-        "reception_desk": "OPD Reception",
+        "reception_desk": "Admission Desk",
         "plan": plan,
         "subscription_status": "trialing",
     }
     db.upsert_clinic(clinic)
-    _log_trace("TENANT", f"New {plan.title()} Workspace Created: {clinic['name']}", f"City: {clinic['city']} · Lead: {clinic['attending_doctor']} · 14-day Trial", "PASS", clinic_id=slug)
+    _log_trace("TENANT", f"New {plan.title()} Workspace Created: {clinic['name']}", f"City: {clinic['city']} · TPA: {clinic['billing_officer']} · 14-day Trial", "PASS", clinic_id=slug)
 
     resp = JSONResponse(clinic)
     if session and session.get("auth_mode") == "google":
+        owner_role = body.owner_role if body.owner_role in ("billing", "doctor") else "billing"
+        staff_name = str(session.get("name") or (clinic["billing_officer"] if owner_role == "billing" else clinic["attending_doctor"]))
         db.assign_membership(
             email=session["email"],
             clinic_id=slug,
-            role="doctor",
-            staff_name=clinic["attending_doctor"],
+            role=owner_role,
+            staff_name=staff_name,
             invited_by=session["email"],
         )
         _set_session_cookie(
@@ -540,8 +537,8 @@ def create_clinic(body: CreateClinicBody, request: Request) -> JSONResponse:
             {
                 **session,
                 "clinic_id": slug,
-                "role": "doctor",
-                "staff_name": clinic["attending_doctor"],
+                "role": owner_role,
+                "staff_name": staff_name,
             },
         )
     return resp

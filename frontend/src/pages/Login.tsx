@@ -35,10 +35,11 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
   const [loading, setLoading] = useState(true)
 
   const [plan, setPlan] = useState<ClinicPlan>(readInitialPlan)
+  const [ownerRole, setOwnerRole] = useState<'billing' | 'doctor'>('billing')
   const [clinicName, setClinicName] = useState('')
   const [city, setCity] = useState('Mangaluru')
-  const [doctor, setDoctor] = useState('')
-  const [billing, setBilling] = useState('TPA Billing Desk')
+  const [doctor, setDoctor] = useState('Dr. Arvind Kamath')
+  const [billing, setBilling] = useState('')
   const [lang, setLang] = useState('kn-IN')
   const [saving, setSaving] = useState(false)
   const [errMsg, setErrMsg] = useState<string | null>(() => {
@@ -51,7 +52,7 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
     fetchAuthMe()
       .then((res) => {
         setAuth(res)
-        if (res.user?.name && !doctor) setDoctor(res.user.name)
+        if (res.user?.name && !billing) setBilling(res.user.name)
         if (res.authenticated && res.user?.clinic_id) {
           window.location.hash = '#/app'
         }
@@ -68,10 +69,11 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
       await createClinic({
         name: clinicName.trim(),
         city,
-        attending_doctor: doctor.trim() || auth?.user?.name || 'Attending Physician',
-        billing_officer: plan === 'starter' ? 'Self-Pay Desk' : billing.trim() || 'TPA Desk',
+        attending_doctor: doctor.trim() || 'Attending Physician',
+        billing_officer: billing.trim() || auth?.user?.name || 'TPA Helpdesk',
         default_language: lang,
         plan,
+        owner_role: ownerRole,
       })
       try {
         sessionStorage.removeItem('cv_selected_plan')
@@ -113,8 +115,8 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
           </h1>
           <p className="mt-1.5 text-xs text-teal-100/90">
             {showOnboarding
-              ? 'Select your facility tier to launch your private workspace (14-day free trial included).'
-              : 'Doctors, billing officers, and receptionists sign in with Google to open their private workspace.'}
+              ? 'Select your hospital tier & primary desk role to launch your workspace (14-day free trial included).'
+              : 'Hospital TPA helpdesk coordinators & admitting doctors sign in with Google to open their private workspace.'}
           </p>
         </div>
 
@@ -226,17 +228,45 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
                   </label>
                 </div>
 
-                <div className={cx('grid gap-3', plan === 'pro' ? 'sm:grid-cols-2' : 'grid-cols-1')}>
+                <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block text-xs font-semibold text-teal-950">
-                    Attending Doctor
+                    TPA Helpdesk / Billing Lead
+                    <input value={billing} onChange={(e) => setBilling(e.target.value)} className={field} />
+                  </label>
+                  <label className="block text-xs font-semibold text-teal-950">
+                    Lead Attending Doctor
                     <input value={doctor} onChange={(e) => setDoctor(e.target.value)} className={field} />
                   </label>
-                  {plan === 'pro' && (
-                    <label className="block text-xs font-semibold text-teal-950">
-                      Billing / TPA Officer
-                      <input value={billing} onChange={(e) => setBilling(e.target.value)} className={field} />
-                    </label>
-                  )}
+                </div>
+
+                <div>
+                  <div className="mb-1.5 text-xs font-semibold text-teal-950">Your Primary Desk Role</div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setOwnerRole('billing')}
+                      className={cx(
+                        'rounded-xl border px-3 py-2 text-left text-xs transition',
+                        ownerRole === 'billing'
+                          ? 'border-teal-700 bg-teal-50/80 font-semibold text-teal-950 ring-1 ring-teal-600/30'
+                          : 'border-teal-100 bg-white text-muted',
+                      )}
+                    >
+                      TPA Helpdesk (Recommended)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOwnerRole('doctor')}
+                      className={cx(
+                        'rounded-xl border px-3 py-2 text-left text-xs transition',
+                        ownerRole === 'doctor'
+                          ? 'border-teal-700 bg-teal-50/80 font-semibold text-teal-950 ring-1 ring-teal-600/30'
+                          : 'border-teal-100 bg-white text-muted',
+                      )}
+                    >
+                      Attending Doctor
+                    </button>
+                  </div>
                 </div>
               </div>
 
