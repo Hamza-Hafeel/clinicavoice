@@ -164,7 +164,7 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-bold text-teal-950">Nursing Home</span>
-                      <span className="text-xs font-bold text-teal-800">₹4,999/mo</span>
+                      <span className="text-xs font-bold text-teal-800">₹1,999/mo</span>
                     </div>
                     <p className="mt-1 text-xs text-muted">Up to 30 beds · Cashless nursing homes</p>
                     <ul className="mt-2.5 space-y-1 text-[11px] text-teal-900">
@@ -186,7 +186,7 @@ export default function LoginPage({ mode = 'login' }: { mode?: 'login' | 'onboar
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-bold text-teal-950">Hospital TPA Pro</span>
-                      <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">₹9,999/mo</span>
+                      <span className="rounded bg-teal-700 px-1.5 py-0.5 text-[10px] font-bold text-white">₹4,999/mo</span>
                     </div>
                     <p className="mt-1 text-xs text-muted">30–200 beds · Multi-desk RMOs &amp; TPAs</p>
                     <ul className="mt-2.5 space-y-1 text-[11px] text-teal-900">

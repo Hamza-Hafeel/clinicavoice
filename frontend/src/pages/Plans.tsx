@@ -215,7 +215,7 @@ export default function PlansPage() {
             </div>
             <p className="mt-2 text-sm text-muted">Built for cashless nursing homes and specialty surgical centers starting their first TPA automation.</p>
             <div className="mt-6 flex items-baseline gap-2 border-b border-teal-100 pb-6">
-              <span className="text-5xl font-bold tracking-tight text-teal-950">₹4,999</span>
+              <span className="text-5xl font-bold tracking-tight text-teal-950">₹1,999</span>
               <span className="text-sm text-muted">per hospital / month</span>
             </div>
             <ul className="mt-6 space-y-3 text-sm text-teal-950">
@@ -250,7 +250,7 @@ export default function PlansPage() {
             </div>
             <p className="mt-2 text-sm text-teal-50/90">Full multi-desk RMO &amp; cashless TPA suite for 30–200 bed hospitals protecting high-volume claims.</p>
             <div className="mt-6 flex items-baseline gap-2 border-b border-white/20 pb-6">
-              <span className="text-5xl font-bold tracking-tight text-white">₹9,999</span>
+              <span className="text-5xl font-bold tracking-tight text-white">₹4,999</span>
               <span className="text-sm text-teal-100">per hospital / month</span>
             </div>
             <ul className="mt-6 space-y-3 text-sm text-white">
@@ -325,9 +325,9 @@ export default function PlansPage() {
           <div className="flex flex-wrap items-center justify-between gap-6">
             <div className="max-w-2xl">
               <div className="text-xs font-semibold uppercase tracking-wider text-teal-700">Hospital Economics</div>
-              <h3 className="mt-1 font-display text-2xl text-teal-950">Zero rip-and-replace. Pays for itself on Claim #1.</h3>
+              <h3 className="mt-1 font-display text-2xl text-teal-950">Saving 1 claim pays for 5–13 months.</h3>
               <p className="mt-2 text-sm leading-relaxed text-muted">
-                No existing HIS migration required. RMOs dictate in 20 seconds, and your TPA desk downloads a clean A4 PDF + NHCX FHIR R4 packet ready to upload to Star Health, Medi Assist, or HDFC ERGO portals.
+                No existing HIS migration required. Doctors dictate on mobile or TPA staff upload lab PDFs/slips, and export clean A4 PDF + NHCX FHIR R4 packets for Star Health, Medi Assist, or HDFC ERGO portals.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">

@@ -2034,7 +2034,7 @@ function NewClinicModal({
                 plan === 'starter' ? 'border-teal-700 bg-teal-50 font-semibold text-teal-950' : 'border-teal-100 text-muted',
               )}
             >
-              Nursing Home (₹4,999)
+              Nursing Home (₹1,999)
             </button>
             <button
               type="button"
@@ -2044,7 +2044,7 @@ function NewClinicModal({
                 plan === 'pro' ? 'border-teal-700 bg-teal-50 font-semibold text-teal-950' : 'border-teal-100 text-muted',
               )}
             >
-              Hospital Pro (₹9,999)
+              Hospital Pro (₹4,999)
             </button>
           </div>
           <label className="block text-xs font-semibold text-teal-950">
@@ -2131,7 +2131,7 @@ function PlanModal({
           >
             <div className="flex items-center justify-between text-sm font-bold text-teal-950">
               <span>Nursing Home Starter</span>
-              <span>₹4,999 / hospital / mo</span>
+              <span>₹1,999 / hospital / mo</span>
             </div>
             <p className="mt-1 text-xs text-muted">Up to 30 beds · 20-sec voice-to-pre-auth, ICD-10, Star/HDFC/New India rules</p>
           </button>
@@ -2146,7 +2146,7 @@ function PlanModal({
           >
             <div className="flex items-center justify-between text-sm font-bold text-teal-950">
               <span>Hospital TPA Pro</span>
-              <span>₹9,999 / hospital / mo</span>
+              <span>₹4,999 / hospital / mo</span>
             </div>
             <p className="mt-1 text-xs text-muted">30–200 beds · Unlimited RMOs &amp; TPA staff, room-rent cap alerts, &amp; NHCX FHIR R4</p>
           </button>
