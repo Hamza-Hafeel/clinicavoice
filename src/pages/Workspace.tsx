@@ -80,6 +80,7 @@ export default function Workspace() {
 
   const koalaRef = useRef<HeyKoalaCall | null>(null)
   const recRef = useRef<SpeechRec | null>(null)
+  const callIdRef = useRef(0)
   const proofInputRef = useRef<HTMLInputElement | null>(null)
 
   const isDoctor = staffRole === 'doctor'
@@ -151,8 +152,20 @@ export default function Workspace() {
 
   useEffect(() => {
     return () => {
-      koalaRef.current?.end()
-      recRef.current?.stop()
+      callIdRef.current += 1
+      try {
+        koalaRef.current?.end()
+      } catch {}
+      koalaRef.current = null
+      if (recRef.current) {
+        recRef.current.onresult = null
+        recRef.current.onerror = null
+        recRef.current.onend = null
+        try {
+          recRef.current.stop()
+        } catch {}
+        recRef.current = null
+      }
     }
   }, [])
 
@@ -168,17 +181,37 @@ export default function Workspace() {
     refreshAll(nextClinicId)
   }
 
+  const stopAllVoice = useCallback(() => {
+    callIdRef.current += 1
+    if (koalaRef.current) {
+      const k = koalaRef.current
+      koalaRef.current = null
+      try {
+        k.end()
+      } catch {}
+    }
+    if (recRef.current) {
+      const r = recRef.current
+      recRef.current = null
+      r.onresult = null
+      r.onerror = null
+      r.onend = null
+      try {
+        r.stop()
+      } catch {}
+    }
+    setRecording(false)
+  }, [])
+
   const handleToggleVoice = async () => {
     if (!activeEnc) return
-    if (recording) {
-      koalaRef.current?.end()
-      koalaRef.current = null
-      recRef.current?.stop()
-      recRef.current = null
-      setRecording(false)
-      setNotice('Dictation captured — click Extract SOAP & Run Payer Audit to update.')
+    if (recording || koalaRef.current || recRef.current) {
+      stopAllVoice()
+      setNotice('Dictation stopped — click Extract SOAP & Run Payer Audit to update.')
       return
     }
+
+    const myCallId = ++callIdRef.current
 
     // 1. Primary path: Live Hey Koala WebRTC voice copilot
     setVoiceTurns([])
@@ -190,6 +223,8 @@ export default function Workspace() {
         noise_cancellation_provider: 'none',
         dpdp_preauthorized: true,
       })
+
+      if (myCallId !== callIdRef.current) return
 
       if (voiceSession.mode === 'heykoala' && voiceSession.token) {
         const call = new HeyKoalaCall()
@@ -204,9 +239,11 @@ export default function Workspace() {
         }
 
         call.on('status', (s) => {
+          if (myCallId !== callIdRef.current || koalaRef.current !== call) return
           if (s === 'listening' || s === 'thinking' || s === 'speaking') {
             setRecording(true)
           } else if (s === 'ended') {
+            callIdRef.current += 1
             koalaRef.current = null
             setRecording(false)
             refreshAll()
@@ -214,6 +251,7 @@ export default function Workspace() {
         })
 
         call.on('transcript', (seg) => {
+          if (myCallId !== callIdRef.current) return
           const text = seg.speaker === 'user' ? cleanVoiceText(seg.text) : seg.text.trim()
           if (!text) return
           upsertTurn({ id: seg.id, speaker: seg.speaker, text, final: seg.final })
@@ -224,6 +262,8 @@ export default function Workspace() {
         })
 
         call.on('error', (err) => {
+          if (myCallId !== callIdRef.current) return
+          callIdRef.current += 1
           koalaRef.current = null
           setRecording(false)
           const msg = err?.message || 'Voice connection failed'
@@ -235,6 +275,8 @@ export default function Workspace() {
         })
 
         call.on('ended', () => {
+          if (myCallId !== callIdRef.current) return
+          callIdRef.current += 1
           koalaRef.current = null
           setRecording(false)
           if (hadUserSpeech) {
@@ -243,11 +285,20 @@ export default function Workspace() {
         })
 
         await call.start({ token: voiceSession.token })
+        if (myCallId !== callIdRef.current) {
+          try {
+            call.end()
+          } catch {}
+          if (koalaRef.current === call) koalaRef.current = null
+          setRecording(false)
+          return
+        }
         setRecording(true)
-        setNotice(`Hey Koala live (${voiceLang}) — speak naturally for 20s, then tap Stop.`)
+        setNotice(`Hey Koala live (${voiceLang}) — speak naturally, then tap Stop.`)
         return
       }
     } catch (err) {
+      if (myCallId !== callIdRef.current) return
       koalaRef.current = null
       setRecording(false)
       const msg = err instanceof Error ? err.message : ''
@@ -258,7 +309,9 @@ export default function Workspace() {
       // Fall through cleanly to browser SpeechRecognition if Hey Koala is unreachable
     }
 
-    // 2. Fallback path: Browser Web Speech API (when Hey Koala key/token isn't active)
+    if (myCallId !== callIdRef.current) return
+
+    // 2. Fallback path: Browser Web Speech API
     const rec = getSpeechRec()
     if (!rec) {
       const sample =
@@ -274,6 +327,7 @@ export default function Workspace() {
     rec.interimResults = true
     const base = noteInput ? noteInput.trimEnd() + ' ' : ''
     rec.onresult = (e) => {
+      if (myCallId !== callIdRef.current || recRef.current !== rec) return
       let text = ''
       for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript
       const clean = cleanVoiceText(text)
@@ -283,6 +337,9 @@ export default function Workspace() {
       }
     }
     rec.onerror = (e) => {
+      if (myCallId !== callIdRef.current || recRef.current !== rec) return
+      callIdRef.current += 1
+      recRef.current = null
       setRecording(false)
       const code = e?.error || 'unknown'
       if (code === 'not-allowed' || code === 'service-not-allowed') {
@@ -297,13 +354,18 @@ export default function Workspace() {
         setNotice(`Voice input stopped (${code}) — you can type or insert sample dictation.`)
       }
     }
-    rec.onend = () => setRecording(false)
+    rec.onend = () => {
+      if (myCallId !== callIdRef.current || recRef.current !== rec) return
+      recRef.current = null
+      setRecording(false)
+    }
     recRef.current = rec
     try {
       rec.start()
       setRecording(true)
-      setNotice('Listening via browser mic — speak naturally for 20 seconds, then tap Stop.')
+      setNotice('Listening via browser mic — speak naturally, then tap Stop.')
     } catch {
+      recRef.current = null
       setRecording(false)
       setNotice('Microphone unavailable — allow mic permission or type/insert sample dictation.')
     }

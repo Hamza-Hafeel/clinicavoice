@@ -283,6 +283,86 @@ function extractProofFromUpload(filename: string, mimeType: string, rawBytes: Bu
   }
 }
 
+const INDIC_GLOSSARY: Array<[RegExp, string]> = [
+  [/बुखार|बुख़ार|ज्वर|bukhar|bukhaar|jwara|jwar|ಜ್ವರ|പനി/gi, 'fever'],
+  [/तेज|high|ತುಂಬಾ|ಕಡು|കടുത്ത/gi, 'high'],
+  [/सिरदर्द|सिर दर्द|sar dard|sir dard|ತಲೆನೋವು|തലവേദന/gi, 'headache'],
+  [/बदन दर्द|body ache|ಮೈ ಕೈ ನೋವು|ശരീരവേദന/gi, 'body ache'],
+  [/उल्टी|ulti|ವಾಂತಿ|ഛർദ്ദി/gi, 'vomiting'],
+  [/खांसी|khansi|ಕೆಮ್ಮು|ചുമ/gi, 'cough'],
+  [/प्लेटलेट्स|प्लेटलेट|ಪ್ಲೇಟ್‌ಲೆಟ್|ಪ್ಲೇಟ್ಲೆಟ್|പ്ലേറ്റ്‌ലെറ്റ്/gi, 'platelets'],
+  [/डेंगू|dengu|ಡೆಂಗ್ಯೂ|ಡೆಂಗಿ|ഡെങ്കി/gi, 'dengue'],
+  [/शक|संदिग्ध|ಸಂಶಯ|ശങ്ക/gi, 'suspected'],
+  [/भर्ती|एडमिट|ದಾಖಲು|അഡ്മിറ്റ്/gi, 'admit'],
+  [/दिनों|दिन|din|ದಿನಗಳಿಂದ|ದಿನ|ദിവസമായി|ദിവസം/gi, 'days'],
+  [/रक्तचाप|बीपी|ಬಿಪಿ|ರಕ್ತದೊತ್ತಡ|ബിപി/gi, 'BP'],
+  [/तापमान|ಜ್ವರದ ಉಷ್ಣಾಂಶ|താപനില/gi, 'Temp'],
+  [/वार्ड|ವಾರ್ಡ್|വാർഡ്/gi, 'ward'],
+  [/सेमी प्राइवेट|ಸೆಮಿ ಪ್ರೈವೇಟ್|സെമി പ്രൈവറ്റ്/gi, 'semi-private'],
+]
+
+function applyGlossaryFallback(raw: string): string {
+  let out = raw
+  for (const [re, rep] of INDIC_GLOSSARY) out = out.replace(re, ` ${rep} `)
+  return out.replace(/[^\x20-\x7E°₹]/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+async function translateToClinicalEnglish(rawText: string): Promise<string> {
+  const cleaned = cleanVoiceText(rawText) || rawText.trim()
+  if (!cleaned) return ''
+
+  const hasIndicOrVernacular =
+    /[^\x00-\x7F]/.test(cleaned) ||
+    /\b(bukhar|bukhaar|jwara|jwar|sar\s*dard|sir\s*dard|ulti|khansi|pait|chakkar|kamzori|din\s*se|dinon|pani|dawai)\b/i.test(
+      cleaned,
+    )
+  if (!hasIndicOrVernacular) return cleaned
+
+  const apiKey = (process.env.OPENROUTER_API_KEY || '').trim()
+  const baseUrl = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, '')
+  const model = (process.env.BEDROCK_FAST_MODEL || 'anthropic/claude-haiku-5.5').trim()
+
+  if (apiKey) {
+    try {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 7000)
+      const resp = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'Translate the clinician or patient speech into concise, literal medical English for an Indian hospital ABDM SOAP note. Preserve every number, vitals, days/duration, diagnosis, lab count, ward category, and insurer name exactly. NEVER add or guess vitals or facts not stated. Return ONLY the English clinical text.',
+            },
+            { role: 'user', content: cleaned },
+          ],
+          max_tokens: 600,
+          temperature: 0,
+        }),
+      })
+      clearTimeout(timer)
+      if (resp.ok) {
+        const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> }
+        const translated = (data.choices?.[0]?.message?.content || '').trim()
+        if (translated && /[A-Za-z]{3,}/.test(translated)) {
+          return translated
+        }
+      }
+    } catch {
+      // Fall through cleanly to glossary translator
+    }
+  }
+
+  return applyGlossaryFallback(cleaned) || cleaned
+}
+
 async function generateEncounterPdf(enc: Encounter, clinic: Clinic): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create()
   const page = pdfDoc.addPage([595.28, 841.89]) // A4
@@ -694,7 +774,7 @@ async function startServer() {
     return res.json(enc)
   })
 
-  app.post('/api/encounters/:id/analyze', (req, res) => {
+  app.post('/api/encounters/:id/analyze', async (req, res) => {
     const idx = encounters.findIndex((e) => e.id === req.params.id)
     if (idx === -1) return res.status(404).json({ detail: 'Encounter not found' })
     const enc = encounters[idx]
@@ -709,26 +789,28 @@ async function startServer() {
       }
     }
 
-    const noteText = (b.doctor_dictation || b.intake_transcript || enc.doctor_dictation || '').trim()
-    const { encounter: updated, piiRedactions } = analyzeClinicalNote(enc, noteText)
+    const rawNote = (b.doctor_dictation || b.intake_transcript || enc.doctor_dictation || '').trim()
+    const noteText = await translateToClinicalEnglish(rawNote)
+    const { encounter: updated, piiRedactions } = analyzeClinicalNote(enc, noteText, noteText)
     encounters[idx] = updated
     addTrace(
       'AUDIT',
       `Clinical + TPA Audit (${updated.id})`,
-      `Readiness ${updated.tpa_audit.claim_readiness_pct}% · PII masked: ${piiRedactions}`,
+      `Readiness ${updated.tpa_audit.claim_readiness_pct}% · PII masked: ${piiRedactions}${noteText !== rawNote ? ' · Translated to English' : ''}`,
       updated.tpa_audit.missing_items.length === 0 ? 'PASS' : 'WARN',
       updated.id,
     )
     return res.json(updated)
   })
 
-  app.post('/api/encounters/:id/resolve-gap', (req, res) => {
+  app.post('/api/encounters/:id/resolve-gap', async (req, res) => {
     const idx = encounters.findIndex((e) => e.id === req.params.id)
     if (idx === -1) return res.status(404).json({ detail: 'Encounter not found' })
     const enc = encounters[idx]
-    const addendum = String(req.body?.addendum_text || '').trim()
-    if (!addendum) return res.status(400).json({ detail: 'Addendum text cannot be empty' })
+    const rawAddendum = String(req.body?.addendum_text || '').trim()
+    if (!rawAddendum) return res.status(400).json({ detail: 'Addendum text cannot be empty' })
 
+    const addendum = await translateToClinicalEnglish(rawAddendum)
     const combined = `${enc.doctor_dictation ? enc.doctor_dictation.trim() + '\n' : ''}Verified Addendum: ${addendum}`
     const { encounter: updated } = analyzeClinicalNote(enc, combined, addendum)
     encounters[idx] = updated
@@ -1033,11 +1115,12 @@ async function startServer() {
       `You are ClinicaVoice's concise Clinical & Pre-Auth Copilot assisting hospital staff for patient ${enc.patient_name} (${enc.age_sex}, Insurer: ${enc.insurer}, Policy: ${enc.policy_no}).`,
       `DPDP Act 2023 standing consent is ALREADY authorized by the hospital desk — NEVER ask verbally for privacy or consent.`,
       `Ignore background noise, breath artifacts, or filler words ('hmm', 'uh', 'okay'). Wait for clear clinical information.`,
+      `Language rule: The speaker may speak Hindi, Kannada, Malayalam, Tamil, or mixed English. Understand them fluently, ALWAYS translate all clinical details into clean medical English before calling any tool, and respond concisely in English.`,
       `Keep every spoken response ultra-brief (1 short sentence max), calm, and strictly clinical — NEVER invent unstated vitals/labs or prescribe drugs.`,
       `Current ${enc.insurer} missing proofs: ${missingList}. ${roomNote}`,
       mode === 'patient_intake'
-        ? `As soon as the coordinator or RMO speaks symptoms/complaint, ward details, or clinical notes, IMMEDIATELY call \`audit_clinical_case\` so the ABDM SOAP note updates live on screen, then state concisely what vital or lab report is still needed.`
-        : `When the clinician dictates findings, symptoms, vitals, diagnosis, or plan, IMMEDIATELY call \`audit_clinical_case\` to structure the SOAP + ICD-10 note live. When they confirm missing vitals, NS1/CBC/MRI reports, or treatment plan, IMMEDIATELY call \`confirm_clinical_proof\` and confirm the updated readiness %.`,
+        ? `As soon as the coordinator or RMO speaks symptoms/complaint, ward details, or clinical notes, IMMEDIATELY call \`audit_clinical_case\` with clean English clinical text so the ABDM SOAP note updates live on screen, then state concisely what vital or lab report is still needed.`
+        : `When the clinician dictates findings, symptoms, vitals, diagnosis, or plan, IMMEDIATELY call \`audit_clinical_case\` with clean English clinical text to structure the SOAP + ICD-10 note live. When they confirm missing vitals, NS1/CBC/MRI reports, or treatment plan, IMMEDIATELY call \`confirm_clinical_proof\` and confirm the updated readiness %.`,
     ].join('\n')
 
     const tools = [
@@ -1138,18 +1221,18 @@ async function startServer() {
     })
   })
 
-  app.post('/api/tools/clinical-audit', (req, res) => {
+  app.post('/api/tools/clinical-audit', async (req, res) => {
     if (!checkWebhookAuth(req)) return res.status(401).json({ detail: 'Invalid webhook secret' })
     const body = (req.body || {}) as Record<string, unknown>
     const encId = String(body.encounter_id || 'IPD-104')
     const idx = encounters.findIndex((e) => e.id === encId)
     if (idx === -1) return res.status(404).json({ detail: 'Encounter not found' })
-    const note = cleanVoiceText(String(body.doctor_note || ''))
+    const note = await translateToClinicalEnglish(String(body.doctor_note || ''))
     if (!note) return res.json({ ok: true, spoken_instruction: 'Listening — please state symptoms, vitals, or findings.' })
 
     const enc = encounters[idx]
     const combined = enc.doctor_dictation && !enc.doctor_dictation.includes(note) ? `${enc.doctor_dictation.trim()} ${note}` : note
-    const { encounter: updated, piiRedactions } = analyzeClinicalNote(enc, combined, enc.intake?.transcript || note)
+    const { encounter: updated, piiRedactions } = analyzeClinicalNote(enc, combined, note)
     encounters[idx] = updated
     addTrace(
       'KOALA_COPILOT',
@@ -1169,18 +1252,18 @@ async function startServer() {
     })
   })
 
-  app.post('/api/tools/confirm-proof', (req, res) => {
+  app.post('/api/tools/confirm-proof', async (req, res) => {
     if (!checkWebhookAuth(req)) return res.status(401).json({ detail: 'Invalid webhook secret' })
     const body = (req.body || {}) as Record<string, unknown>
     const encId = String(body.encounter_id || 'IPD-104')
     const idx = encounters.findIndex((e) => e.id === encId)
     if (idx === -1) return res.status(404).json({ detail: 'Encounter not found' })
-    const proof = cleanVoiceText(String(body.confirmed_proof || ''))
+    const proof = await translateToClinicalEnglish(String(body.confirmed_proof || ''))
     if (!proof) return res.json({ ok: true, spoken_instruction: 'No proof noted — please repeat vitals or lab result.' })
 
     const enc = encounters[idx]
     const combined = `${enc.doctor_dictation ? enc.doctor_dictation.trim() + '\n' : ''}Copilot Verified Addendum: ${proof}`
-    const { encounter: updated } = analyzeClinicalNote(enc, combined, enc.intake?.transcript || proof)
+    const { encounter: updated } = analyzeClinicalNote(enc, combined, proof)
     encounters[idx] = updated
     addTrace(
       'KOALA_COPILOT',
@@ -1200,20 +1283,21 @@ async function startServer() {
     })
   })
 
-  app.post('/api/tools/intake', (req, res) => {
+  app.post('/api/tools/intake', async (req, res) => {
     if (!checkWebhookAuth(req)) return res.status(401).json({ detail: 'Invalid webhook secret' })
     const body = (req.body || {}) as Record<string, unknown>
     const encId = String(body.encounter_id || 'IPD-104')
     const idx = encounters.findIndex((e) => e.id === encId)
     if (idx === -1) return res.status(404).json({ detail: 'Encounter not found' })
-    const summary = cleanVoiceText(String(body.transcript_summary || body.chief_complaint || ''))
+    const summary = await translateToClinicalEnglish(String(body.transcript_summary || body.chief_complaint || ''))
     if (!summary) return res.json({ ok: true, spoken_instruction: 'Intake noted.' })
 
     const enc = encounters[idx]
+    const complaintEn = await translateToClinicalEnglish(String(body.chief_complaint || summary))
     const { encounter: updated } = analyzeClinicalNote(enc, enc.doctor_dictation || summary, summary)
     encounters[idx] = {
       ...updated,
-      intake: { ...updated.intake, chief_complaint: cleanVoiceText(String(body.chief_complaint || summary)) || summary, transcript: summary },
+      intake: { ...updated.intake, chief_complaint: complaintEn || summary, transcript: summary },
     }
     addTrace('KOALA_COPILOT', `Admission Intake Saved (${updated.id})`, summary.slice(0, 140), 'PASS', updated.id)
     return res.json({ ok: true, spoken_instruction: `Intake saved for ${updated.patient_name}. Dictate vitals or labs next if available.` })
