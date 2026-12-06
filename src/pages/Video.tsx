@@ -79,7 +79,7 @@ export default function VideoPage() {
   )
 
   useEffect(() => {
-    if (mode === 'idle') paint(time)
+    if (mode === 'idle') paint(time === 0 ? 4.4 : time)
   }, [paint, time, mode, fontsReady])
 
   useEffect(() => () => stopRef.current?.(), [])
@@ -359,7 +359,7 @@ export default function VideoPage() {
               {LINES.map((l, i) => (
                 <li
                   key={i}
-                  onClick={() => !busy && setTime(timeline.starts[i] ?? 0)}
+                  onClick={() => !busy && setTime(Math.min(timeline.total - 1, (timeline.starts[i] ?? 0) + (i === 0 ? 4.4 : 2.2)))}
                   className={`cursor-pointer rounded-xl px-3 py-2 text-xs leading-snug transition ${
                     i === activeScene ? 'bg-white/20 text-white font-medium' : 'text-teal-50/70 hover:bg-white/10'
                   }`}

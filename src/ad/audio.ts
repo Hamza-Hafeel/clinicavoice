@@ -106,11 +106,27 @@ const midi = (n: number) => 440 * Math.pow(2, (n - 69) / 12)
 
 /** Uplifting synthesized music bed: pad chords, soft arpeggio and a pulse that kicks in at the logo reveal. */
 export function scheduleMusic(ctx: AudioContext, out: AudioNode, t0: number, total: number, kickFrom: number) {
+  const now = ctx.currentTime
+  const safe = (ts: number) => Math.max(now, ts)
+  if (t0 + total <= now) return
+
   const master = ctx.createGain()
-  master.gain.setValueAtTime(0, t0)
-  master.gain.linearRampToValueAtTime(0.22, t0 + 1.5)
-  master.gain.setValueAtTime(0.22, t0 + total - 2.5)
-  master.gain.linearRampToValueAtTime(0, t0 + total)
+  const fadeInEnd = t0 + 1.5
+  const fadeOutStart = t0 + total - 2.5
+  if (now < fadeInEnd) {
+    master.gain.setValueAtTime(Math.max(0, ((now - t0) / 1.5) * 0.22), now)
+    master.gain.linearRampToValueAtTime(0.22, fadeInEnd)
+  } else if (now < fadeOutStart) {
+    master.gain.setValueAtTime(0.22, now)
+  } else {
+    const remFrac = Math.max(0, (t0 + total - now) / 2.5)
+    master.gain.setValueAtTime(0.22 * remFrac, now)
+  }
+  if (fadeOutStart > now) {
+    master.gain.setValueAtTime(0.22, fadeOutStart)
+  }
+  master.gain.linearRampToValueAtTime(0, Math.max(now + 0.05, t0 + total))
+
   const lp = ctx.createBiquadFilter()
   lp.type = 'lowpass'
   lp.frequency.value = 2400
@@ -129,6 +145,8 @@ export function scheduleMusic(ctx: AudioContext, out: AudioNode, t0: number, tot
   const bars = Math.ceil(total / bar)
   for (let b = 0; b < bars; b++) {
     const start = t0 + b * bar
+    const stopAt = start + bar + 0.3
+    if (stopAt <= now) continue
     const chord = chords[b % 4]
     chord.forEach((n, i) => {
       const o = ctx.createOscillator()
@@ -136,41 +154,46 @@ export function scheduleMusic(ctx: AudioContext, out: AudioNode, t0: number, tot
       o.frequency.value = midi(n)
       const g = ctx.createGain()
       const vol = i === 0 ? 0.22 : 0.07
-      g.gain.setValueAtTime(0, start)
-      g.gain.linearRampToValueAtTime(vol, start + 0.5)
-      g.gain.setValueAtTime(vol, start + bar - 0.4)
-      g.gain.linearRampToValueAtTime(0, start + bar + 0.2)
+      if (start >= now) {
+        g.gain.setValueAtTime(0, start)
+        g.gain.linearRampToValueAtTime(vol, start + 0.5)
+      } else {
+        g.gain.setValueAtTime(vol, now)
+      }
+      if (start + bar - 0.4 > now) g.gain.setValueAtTime(vol, start + bar - 0.4)
+      g.gain.linearRampToValueAtTime(0, Math.max(now + 0.02, start + bar + 0.2))
       o.connect(g).connect(master)
-      o.start(start)
-      o.stop(start + bar + 0.3)
+      o.start(safe(start))
+      o.stop(stopAt)
     })
     // arpeggio eighth notes
     const arp = [chord[2] + 12, chord[3] + 12, chord[4] + 12, chord[3] + 12]
     for (let k = 0; k < 8; k++) {
       const ts = start + k * (beat / 2)
-      if (ts > t0 + total - 1) break
+      if (ts > t0 + total - 1 || ts + 0.4 <= now) continue
       const o = ctx.createOscillator()
       o.type = 'sine'
       o.frequency.value = midi(arp[k % 4])
       const g = ctx.createGain()
-      g.gain.setValueAtTime(0, ts)
-      g.gain.linearRampToValueAtTime(0.06, ts + 0.01)
-      g.gain.exponentialRampToValueAtTime(0.0008, ts + 0.35)
+      g.gain.setValueAtTime(0, safe(ts))
+      g.gain.linearRampToValueAtTime(0.06, safe(ts + 0.01))
+      g.gain.exponentialRampToValueAtTime(0.0008, Math.max(now + 0.05, ts + 0.35))
       o.connect(g).connect(master)
-      o.start(ts)
-      o.stop(ts + 0.4)
+      o.start(safe(ts))
+      o.stop(Math.max(now + 0.06, ts + 0.4))
     }
   }
   // soft kick pulse after the logo reveal
   for (let ts = t0 + kickFrom; ts < t0 + total - 2; ts += beat) {
+    if (ts + 0.25 <= now) continue
     const o = ctx.createOscillator()
-    o.frequency.setValueAtTime(120, ts)
-    o.frequency.exponentialRampToValueAtTime(40, ts + 0.18)
+    o.frequency.setValueAtTime(120, safe(ts))
+    o.frequency.exponentialRampToValueAtTime(40, Math.max(now + 0.04, ts + 0.18))
     const g = ctx.createGain()
-    g.gain.setValueAtTime(0.35, ts)
-    g.gain.exponentialRampToValueAtTime(0.001, ts + 0.22)
+    g.gain.setValueAtTime(0.35, safe(ts))
+    g.gain.exponentialRampToValueAtTime(0.001, Math.max(now + 0.05, ts + 0.22))
     o.connect(g).connect(master)
-    o.start(ts)
-    o.stop(ts + 0.25)
+    o.start(safe(ts))
+    o.stop(Math.max(now + 0.06, ts + 0.25))
   }
 }
