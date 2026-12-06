@@ -23,6 +23,7 @@ import {
   type DoctorPingLink,
   type Encounter,
   type StaffRole,
+  type TraceEvent,
 } from '../lib/api'
 import { SAMPLE_DICTATIONS, buildFhirClaimBundle, cleanVoiceText } from '../lib/clinicalEngine'
 
@@ -46,8 +47,10 @@ function getSpeechRec(): SpeechRec | null {
 export default function Workspace() {
   const [clinics, setClinics] = useState<Clinic[]>([])
   const [activeClinicId, setActiveClinicId] = useState('coastalcare')
-  const [staffRole, setStaffRole] = useState<StaffRole>('billing')
+  const [staffRole] = useState<StaffRole>('billing')
+  const [step, setStep] = useState<0 | 1 | 2>(0)
   const [encounters, setEncounters] = useState<Encounter[]>([])
+  const [traces, setTraces] = useState<TraceEvent[]>([])
   const [selectedId, setSelectedId] = useState('IPD-104')
   const [totalAtRisk, setTotalAtRisk] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -92,6 +95,7 @@ export default function Workspace() {
       try {
         const [encRes, clinicsRes] = await Promise.all([fetchEncounters(cid), fetchClinics()])
         setEncounters(encRes.encounters)
+        setTraces(encRes.traces || [])
         setTotalAtRisk(encRes.summary?.at_risk_inr ?? 0)
         if (clinicsRes?.clinics) setClinics(clinicsRes.clinics)
         setSelectedId((prev) => {
@@ -321,11 +325,8 @@ export default function Workspace() {
       setEncounters((prev) => prev.map((x) => (x.id === updated.id ? updated : x)))
       setNoteInput(updated.doctor_dictation)
       await refreshAll()
-      setNotice(
-        isDoctor
-          ? 'SOAP note & ICD-10-CM codes updated — review and approve on the right.'
-          : `Payer audit updated · Readiness ${updated.tpa_audit.claim_readiness_pct}%`,
-      )
+      setStep(1)
+      setNotice(`SOAP extracted & audited · Readiness ${updated.tpa_audit.claim_readiness_pct}%`)
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Clinical audit failed')
     } finally {
@@ -430,7 +431,7 @@ export default function Workspace() {
     try {
       await resetEncounter('IPD-104')
       setActiveClinicId('coastalcare')
-      setStaffRole('billing')
+      setStep(0)
       await refreshAll('coastalcare')
       setSelectedId('IPD-104')
       setNotice('Demo reset — Ramesh Shetty (IPD-104) restored to 45% baseline.')
@@ -530,32 +531,27 @@ export default function Workspace() {
             </div>
           </div>
 
-          {/* 1-Click Role Switcher (TPA Desk vs Doctor Sign-Off) */}
-          <div className="flex items-center gap-1 rounded-xl bg-[#eff7f7] p-1 ring-1 ring-teal-100 shrink-0" role="tablist" aria-label="Workspace view">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!isDoctor}
-              onClick={() => setStaffRole('billing')}
-              className={cx(
-                'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition whitespace-nowrap shrink-0',
-                !isDoctor ? 'bg-white text-teal-950 shadow-sm' : 'text-muted hover:text-teal-950',
-              )}
-            >
-              TPA Desk
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={isDoctor}
-              onClick={() => setStaffRole('doctor')}
-              className={cx(
-                'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition whitespace-nowrap shrink-0',
-                isDoctor ? 'bg-teal-700 text-white shadow-sm' : 'text-muted hover:text-teal-950',
-              )}
-            >
-              Doctor Sign-Off
-            </button>
+          {/* Top Header Actions: Zespan Guardrails + Mobile Doctor Link */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {activeEnc && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#eff7f7] px-3 py-1.5 text-xs font-semibold text-teal-900 ring-1 ring-teal-200/80 hover:bg-teal-50"
+                >
+                  <Icon name="shield" className="size-3.5 text-teal-700" />
+                  <span>
+                    Zespan: {(activeEnc.guardrails?.checks || []).filter((c) => c.status === 'PASS').length}/
+                    {(activeEnc.guardrails?.checks || []).length} OK
+                  </span>
+                </button>
+                <Button size="sm" variant="outline" onClick={handleShareDoctorLink} disabled={pingLoading}>
+                  <Icon name="phone" className="size-4" />
+                  {pingLoading ? 'Creating…' : 'Share Doctor Link'}
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -579,29 +575,135 @@ export default function Workspace() {
           </div>
         ) : (
           <>
-            {/* Compact 3-Step Workflow Status Strip */}
-            <ol className="mb-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted">
+            {/* Unified Clickable 3-Step Flow */}
+            <nav className="mb-6 flex flex-wrap items-center gap-2" aria-label="Pre-auth workflow">
               {[
-                { num: '1', label: 'Dictate / Upload', done: hasSoap },
-                { num: '2', label: 'Close Insurer Gaps', done: hasSoap && missingCount === 0 },
-                { num: '3', label: 'Doctor Lock & Export', done: isSigned },
-              ].map((s, idx) => (
-                <li key={s.num} className="flex items-center gap-2">
-                  <span
-                    className={cx(
-                      'grid size-5 place-items-center rounded-full text-[11px] font-bold',
-                      s.done ? 'bg-[#13a27d] text-white' : 'bg-teal-100 text-teal-900',
-                    )}
-                  >
-                    {s.done ? <Icon name="check" className="size-3" strokeWidth={3} /> : s.num}
-                  </span>
-                  <span className={cx('font-semibold', s.done ? 'text-teal-950' : 'text-muted')}>{s.label}</span>
-                  {idx < 2 && <span className="ml-2 text-teal-200" aria-hidden="true">/</span>}
-                </li>
-              ))}
-            </ol>
+                { num: '1', label: 'Dictate / Upload', idx: 0 as const, done: hasSoap },
+                { num: '2', label: 'TPA Audit & Zespan Checks', idx: 1 as const, done: hasSoap && missingCount === 0 },
+                { num: '3', label: 'Doctor Lock & Export', idx: 2 as const, done: isSigned },
+              ].map((s, idx) => {
+                const active = step === s.idx
+                return (
+                  <div key={s.num} className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStep(s.idx)}
+                      className={cx(
+                        'flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition',
+                        active
+                          ? 'bg-teal-700 text-white shadow-sm'
+                          : 'bg-white text-teal-900 ring-1 ring-teal-200/80 hover:bg-teal-50',
+                      )}
+                    >
+                      <span
+                        className={cx(
+                          'grid size-5 place-items-center rounded-full text-[11px] font-bold',
+                          s.done
+                            ? 'bg-[#13a27d] text-white'
+                            : active
+                            ? 'bg-white/20 text-white'
+                            : 'bg-teal-100 text-teal-900',
+                        )}
+                      >
+                        {s.done ? <Icon name="check" className="size-3" strokeWidth={3} /> : s.num}
+                      </span>
+                      <span>{s.label}</span>
+                    </button>
+                    {idx < 2 && <span className="text-teal-300" aria-hidden="true">→</span>}
+                  </div>
+                )
+              })}
+            </nav>
 
-            {isDoctor ? (
+            {step === 0 ? (
+              <div className="mx-auto max-w-4xl space-y-5">
+                <CapturePanel
+                  encounter={activeEnc}
+                  noteInput={noteInput}
+                  onNoteChange={setNoteInput}
+                  voiceLang={voiceLang}
+                  onVoiceLangChange={setVoiceLang}
+                  recording={recording}
+                  onToggleVoice={handleToggleVoice}
+                  uploadingProof={uploadingProof}
+                  onTriggerUpload={() => proofInputRef.current?.click()}
+                  analyzing={analyzing}
+                  onAnalyze={handleAnalyze}
+                  onToggleConsent={handleToggleConsent}
+                />
+                <div className="flex justify-end">
+                  <Button variant="outline" size="sm" onClick={() => setStep(1)}>
+                    Skip to Step 2: TPA Audit &amp; Zespan Checks <Icon name="arrow" className="size-4" />
+                  </Button>
+                </div>
+              </div>
+            ) : step === 1 ? (
+              <div className="grid items-start gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+                {/* Left: Structured ABDM SOAP Summary */}
+                <section className="rounded-2xl border border-teal-100 bg-white p-5 sm:p-6">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-100/80 pb-3.5">
+                    <div>
+                      <h2 className="text-base font-semibold text-teal-950">Structured ABDM SOAP &amp; ICD-10-CM</h2>
+                      <p className="mt-0.5 text-xs text-muted">Zero-hallucination clinical fields extracted from dictation &amp; uploads</p>
+                    </div>
+                  </div>
+                  {!hasSoap ? (
+                    <div className="mt-4 rounded-xl border border-dashed border-teal-200 bg-[#f9fcfc] p-8 text-center text-sm text-muted">
+                      Go back to Step 1 to dictate or insert a clinical note first.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="mt-4 space-y-2.5">
+                        {(
+                          [
+                            ['S', 'Subjective', activeEnc.soap.subjective, '#d9961d'],
+                            ['O', 'Objective & Vitals', activeEnc.soap.objective, '#108e97'],
+                            ['A', 'Assessment', activeEnc.soap.assessment, '#5b4dc2'],
+                            ['P', 'Treatment Plan', activeEnc.soap.plan, '#13a27d'],
+                          ] as const
+                        ).map(([k, label, content, color]) => (
+                          <div key={k} className="flex gap-3 rounded-xl border border-teal-100 bg-[#f9fcfc] p-3">
+                            <span className="grid size-6 shrink-0 place-items-center rounded-md text-xs font-bold text-white" style={{ background: color }}>
+                              {k}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[11px] font-semibold text-muted">{label}</div>
+                              <p className="mt-0.5 text-xs leading-relaxed text-teal-950">{content || '—'}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      {(activeEnc.icd_codes?.length ?? 0) > 0 && (
+                        <div className="mt-4 flex flex-wrap gap-2 text-xs text-teal-900">
+                          {activeEnc.icd_codes.map((c, idx) => (
+                            <span key={idx} className="rounded-md bg-[#f5f3ff] px-2 py-1 font-mono font-semibold text-[#4f43a3]">
+                              {c.code} <span className="font-sans font-normal text-muted">· {c.description}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+
+                {/* Right: Insurer Audit + Zespan Checks */}
+                <AuditPanel
+                  encounter={activeEnc}
+                  clinic={activeClinic}
+                  traces={traces}
+                  auditing={auditing}
+                  uploadingProof={uploadingProof}
+                  onTriggerUpload={() => proofInputRef.current?.click()}
+                  onResolveGap={handleResolveGap}
+                  onContinueToSignOff={() => setStep(2)}
+                  onShareDoctorLink={handleShareDoctorLink}
+                  pingLoading={pingLoading}
+                  onDownloadPdf={handleDownloadPdf}
+                  onOpenPreview={() => setPreviewOpen(true)}
+                  onExportFhir={handleExportFhir}
+                />
+              </div>
+            ) : (
               <DoctorView
                 encounter={activeEnc}
                 clinic={activeClinic}
@@ -618,37 +720,12 @@ export default function Workspace() {
                 onResolveGap={handleResolveGap}
                 signing={signing}
                 onSignOff={handleDoctorSignOff}
-                onReturnToTpa={() => setStaffRole('billing')}
+                onShareDoctorLink={handleShareDoctorLink}
+                pingLoading={pingLoading}
+                onDownloadPdf={handleDownloadPdf}
+                onOpenPreview={() => setPreviewOpen(true)}
+                onExportFhir={handleExportFhir}
               />
-            ) : (
-              <div className="grid items-start gap-6 xl:grid-cols-[1.12fr_0.88fr]">
-                <CapturePanel
-                  encounter={activeEnc}
-                  noteInput={noteInput}
-                  onNoteChange={setNoteInput}
-                  voiceLang={voiceLang}
-                  onVoiceLangChange={setVoiceLang}
-                  recording={recording}
-                  onToggleVoice={handleToggleVoice}
-                  uploadingProof={uploadingProof}
-                  onTriggerUpload={() => proofInputRef.current?.click()}
-                  analyzing={analyzing}
-                  onAnalyze={handleAnalyze}
-                  onToggleConsent={handleToggleConsent}
-                />
-                <AuditPanel
-                  encounter={activeEnc}
-                  clinic={activeClinic}
-                  auditing={auditing}
-                  onResolveGap={handleResolveGap}
-                  onSwitchToDoctor={() => setStaffRole('doctor')}
-                  onShareDoctorLink={handleShareDoctorLink}
-                  pingLoading={pingLoading}
-                  onDownloadPdf={handleDownloadPdf}
-                  onOpenPreview={() => setPreviewOpen(true)}
-                  onExportFhir={handleExportFhir}
-                />
-              </div>
             )}
           </>
         )}

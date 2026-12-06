@@ -19,7 +19,11 @@ interface DoctorViewProps {
   onResolveGap: (text: string) => Promise<void>
   signing: boolean
   onSignOff: () => void
-  onReturnToTpa: () => void
+  onShareDoctorLink: () => void
+  pingLoading: boolean
+  onDownloadPdf: () => void
+  onOpenPreview: () => void
+  onExportFhir: () => void
 }
 
 export function DoctorView({
@@ -38,7 +42,11 @@ export function DoctorView({
   onResolveGap,
   signing,
   onSignOff,
-  onReturnToTpa,
+  onShareDoctorLink,
+  pingLoading,
+  onDownloadPdf,
+  onOpenPreview,
+  onExportFhir,
 }: DoctorViewProps) {
   const isSigned = Boolean(encounter.guardrails?.doctor_signed_off)
   const hasSoap = Boolean(encounter.soap?.subjective)
@@ -194,15 +202,29 @@ export function DoctorView({
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {isSigned && (
-                      <Button size="sm" variant="outline" onClick={onReturnToTpa} className="whitespace-nowrap shrink-0">
-                        Back to TPA Desk
-                      </Button>
+                    {!isSigned ? (
+                      <>
+                        <Button size="sm" variant="outline" onClick={onShareDoctorLink} disabled={pingLoading} className="whitespace-nowrap shrink-0">
+                          <Icon name="phone" className="size-4" /> {pingLoading ? 'Creating…' : 'Send Mobile Link'}
+                        </Button>
+                        <Button size="sm" disabled={signing} onClick={onSignOff} className="whitespace-nowrap shrink-0">
+                          <Icon name="check" className="size-4" />
+                          {signing ? 'Signing…' : 'Approve & Lock Note'}
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button size="sm" onClick={onDownloadPdf} className="whitespace-nowrap shrink-0">
+                          <Icon name="doc" className="size-4" /> Download A4 PDF
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={onOpenPreview} className="whitespace-nowrap shrink-0">
+                          <Icon name="printer" className="size-4" /> Preview
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={onExportFhir} className="whitespace-nowrap shrink-0">
+                          <Icon name="shield" className="size-4" /> Export FHIR R4
+                        </Button>
+                      </>
                     )}
-                    <Button size="sm" disabled={isSigned || signing} onClick={onSignOff} className="whitespace-nowrap shrink-0">
-                      <Icon name={isSigned ? 'lock' : 'check'} className="size-4" />
-                      {signing ? 'Signing…' : isSigned ? 'Signed & Locked' : 'Approve & Lock Note'}
-                    </Button>
                   </div>
                 </div>
               </div>

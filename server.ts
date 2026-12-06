@@ -18,14 +18,94 @@ const PORT = Number(process.env.PORT || 3000)
 
 const TOKEN_SECRET = process.env.AUTH_SESSION_SECRET || process.env.ADMIN_SECRET || 'clinicavoice-dev-secret'
 
+function seedDefaultTraces(): TraceEvent[] {
+  const ts = nowIso()
+  return [
+    {
+      id: 'zsp-104',
+      timestamp: ts,
+      category: 'ZESPAN_GUARDRAIL',
+      title: 'DPDP PII Masking & Zero-Hallucination Audit (IPD-104)',
+      detail: 'Masked 0 PHI identifiers · Flagged missing baseline vitals & NS1 report (45% readiness) without guessing',
+      status: 'WARN',
+      encounter_id: 'IPD-104',
+      model: 'deterministic-rulebook-v2',
+    },
+    {
+      id: 'zsp-105',
+      timestamp: ts,
+      category: 'ROOM_CAP_ALERT',
+      title: 'Room-Rent Proportionate Deduction Check (IPD-105)',
+      detail: 'Private AC Room ₹7,500/d vs ₹5,000/d policy cap (~33% proportionate deduction risk)',
+      status: 'WARN',
+      encounter_id: 'IPD-105',
+      model: 'deterministic-rulebook-v2',
+    },
+  ]
+}
+
 // In-memory store seeded with deterministic Dakshina Kannada IPD encounters
 let clinics: Clinic[] = SEED_CLINICS.map((c) => ({ ...c }))
 let encounters: Encounter[] = getSeedEncounters()
-let traces: TraceEvent[] = []
+let traces: TraceEvent[] = seedDefaultTraces()
 let encounterSeq = 107
 
 function nowIso(): string {
   return new Date().toISOString()
+}
+
+function emitZespanSpan(
+  category: string,
+  title: string,
+  detail: string,
+  status: 'PASS' | 'WARN' | 'ERROR',
+  encounterId?: string,
+) {
+  const apiKey = (process.env.ZESPAN_API_KEY || '').trim()
+  const projectId = (process.env.ZESPAN_PROJECT_ID || '').trim()
+  if (!apiKey || !projectId) return
+
+  const isApproval = category === 'SIGN_OFF' || category === 'MOBILE_SIGN_OFF'
+  const eventPayload = {
+    project_id: projectId,
+    environment: process.env.ZESPAN_ENV || 'production',
+    events: [
+      {
+        span_id: crypto.randomBytes(8).toString('hex'),
+        trace_id: encounterId || 'workspace',
+        name: title,
+        kind: isApproval ? 'human_in_loop' : 'guardrail',
+        status: status === 'ERROR' ? 'error' : 'ok',
+        timestamp: nowIso(),
+        metadata: {
+          category,
+          detail,
+          encounter_id: encounterId || null,
+          ...(isApproval
+            ? {
+                'zespan.approval.kind': 'human_review',
+                'zespan.approval.outcome': 'approved',
+                'zespan.approval.actor_role': 'reviewer',
+              }
+            : {
+                'zespan.guardrail.rule': category,
+                'zespan.guardrail.outcome': status,
+              }),
+        },
+      },
+    ],
+  }
+
+  fetch('https://api.zespan.com/v1/ingest', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(eventPayload),
+  }).catch(() => {
+    // Non-blocking telemetry
+  })
 }
 
 function addTrace(
@@ -46,6 +126,7 @@ function addTrace(
     model: 'deterministic-rulebook-v2',
   })
   if (traces.length > 50) traces = traces.slice(0, 50)
+  emitZespanSpan(category, title, detail, status, encounterId)
 }
 
 function signToken(payload: Record<string, unknown>, ttlSeconds = 7200): string {
@@ -227,6 +308,7 @@ async function startServer() {
       status: 'ok',
       service: 'ClinicaVoice',
       voice_ready: Boolean(process.env.HEYKOALA_API_KEY),
+      zespan_ready: Boolean(process.env.ZESPAN_API_KEY && process.env.ZESPAN_PROJECT_ID),
       ai_ready: Boolean(process.env.OPENROUTER_API_KEY),
       livekit_url_configured: Boolean(process.env.LIVEKIT_URL),
       database: 'in-memory',
@@ -626,6 +708,9 @@ async function startServer() {
       }
     }
     encounters[idx] = enc
+    if (req.body?.approve_and_lock !== false) {
+      addTrace('MOBILE_SIGN_OFF', `Mobile Sign-Off (${enc.id})`, `Approved via phone by ${doctorName}`, 'PASS', enc.id)
+    }
     return res.json({
       encounter: enc,
       clinic: { id: clinic.id, name: clinic.name, city: clinic.city },
@@ -646,7 +731,7 @@ async function startServer() {
   app.post('/api/encounters/:id/reset', (_req, res) => {
     encounters = getSeedEncounters()
     encounterSeq = 107
-    traces = []
+    traces = seedDefaultTraces()
     return res.json(encounters[0])
   })
 

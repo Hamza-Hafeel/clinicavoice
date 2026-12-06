@@ -1,15 +1,18 @@
 import { useState } from 'react'
 import { Button, Icon, ReadinessRing, cx } from '../ui'
 import { inr } from '../../data/demo'
-import type { Clinic, Encounter } from '../../lib/api'
+import type { Clinic, Encounter, TraceEvent } from '../../lib/api'
 import { checkRoomRentCap, getGapQuickMacros } from '../../lib/clinicalEngine'
 
 interface AuditPanelProps {
   encounter: Encounter
   clinic: Clinic
+  traces: TraceEvent[]
   auditing: boolean
+  uploadingProof: boolean
+  onTriggerUpload: () => void
   onResolveGap: (text: string) => Promise<void>
-  onSwitchToDoctor: () => void
+  onContinueToSignOff: () => void
   onShareDoctorLink: () => void
   pingLoading: boolean
   onDownloadPdf: () => void
@@ -20,9 +23,12 @@ interface AuditPanelProps {
 export function AuditPanel({
   encounter,
   clinic,
+  traces,
   auditing,
+  uploadingProof,
+  onTriggerUpload,
   onResolveGap,
-  onSwitchToDoctor,
+  onContinueToSignOff,
   onShareDoctorLink,
   pingLoading,
   onDownloadPdf,
@@ -30,6 +36,7 @@ export function AuditPanel({
   onExportFhir,
 }: AuditPanelProps) {
   const [addendum, setAddendum] = useState('')
+  const [logOpen, setLogOpen] = useState(false)
 
   const readiness = encounter.tpa_audit?.claim_readiness_pct ?? 45
   const denialRisk = Math.max(0, 100 - readiness)
@@ -156,87 +163,138 @@ export function AuditPanel({
           ))}
         </ul>
 
-        {/* Inline addendum input — hidden once doctor-locked with zero gaps */}
+        {/* Inline addendum & Lab PDF upload */}
         {(!isSigned || missingItems.length > 0) && (
-          <div className="mt-4 flex gap-2">
-            <label htmlFor="gap-addendum-input" className="sr-only">
-              Add missing clinical proof or vitals
-            </label>
-            <input
-              id="gap-addendum-input"
-              value={addendum}
-              onChange={(e) => setAddendum(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSubmitAddendum()
-              }}
-              placeholder="Add vitals (BP 100/70, Temp 102.4°F) or lab note…"
-              className="h-10 min-w-0 flex-1 rounded-xl border border-teal-200 bg-[#fbfdfd] px-3.5 text-sm text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleSubmitAddendum}
-              disabled={!addendum.trim() || auditing}
-              className="whitespace-nowrap shrink-0"
-            >
-              {auditing ? 'Checking…' : 'Verify'}
-            </Button>
+          <div className="mt-4 space-y-2.5">
+            <div className="flex flex-wrap gap-2">
+              <label htmlFor="gap-addendum-input" className="sr-only">
+                Add missing clinical proof or vitals
+              </label>
+              <input
+                id="gap-addendum-input"
+                value={addendum}
+                onChange={(e) => setAddendum(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSubmitAddendum()
+                }}
+                placeholder="Add vitals (BP 100/70, Temp 102.4°F) or lab note…"
+                className="h-10 min-w-0 flex-1 rounded-xl border border-teal-200 bg-[#fbfdfd] px-3.5 text-sm text-teal-950 outline-none focus:bg-white focus:ring-2 focus:ring-teal-500"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleSubmitAddendum}
+                disabled={!addendum.trim() || auditing}
+                className="whitespace-nowrap shrink-0"
+              >
+                {auditing ? 'Checking…' : 'Verify'}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={onTriggerUpload}
+                disabled={uploadingProof || auditing}
+                className="whitespace-nowrap shrink-0"
+              >
+                <Icon name="upload" className="size-4" />
+                {uploadingProof ? 'Extracting…' : 'Upload Lab PDF'}
+              </Button>
+            </div>
           </div>
         )}
       </section>
 
-      {/* 3. Mandatory Doctor Sign-Off & One-Click Export */}
-      <section
-        className={cx(
-          'rounded-2xl border p-5 sm:p-6',
-          isSigned && isReady
-            ? 'border-emerald-200 bg-emerald-50/40'
-            : 'border-teal-100 bg-white',
+      {/* 3. Zespan Guardrails & Audit Checks */}
+      <section className="rounded-2xl border border-teal-100 bg-white p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-100/80 pb-3">
+          <div className="flex items-center gap-2">
+            <Icon name="shield" className="size-4 text-teal-700" />
+            <h2 className="text-base font-semibold text-teal-950">Zespan Guardrails &amp; Audit Checks</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLogOpen((v) => !v)}
+            className="text-xs font-semibold text-teal-800 hover:underline"
+          >
+            {logOpen ? `Hide trace log (${traces.length})` : `View Zespan trace log (${traces.length})`}
+          </button>
+        </div>
+
+        <ul className="mt-3.5 grid gap-2 sm:grid-cols-2">
+          {(encounter.guardrails?.checks || []).map((chk, idx) => (
+            <li
+              key={idx}
+              className={cx(
+                'rounded-xl border px-3.5 py-2.5 text-xs',
+                chk.status === 'PASS'
+                  ? 'border-emerald-200/80 bg-[#f5fbf9] text-teal-950'
+                  : 'border-amber-200 bg-amber-50/60 text-amber-950',
+              )}
+            >
+              <div className="flex items-center justify-between gap-2 font-semibold">
+                <span>{chk.rule}</span>
+                <span className={chk.status === 'PASS' ? 'text-[#0c7a5d]' : 'text-amber-800'}>{chk.status}</span>
+              </div>
+              <div className="mt-0.5 text-[11px] text-muted">{chk.detail}</div>
+            </li>
+          ))}
+        </ul>
+
+        {logOpen && (
+          <div className="mt-3.5 max-h-48 space-y-1.5 overflow-y-auto rounded-xl border border-teal-100 bg-[#f8fbfb] p-3">
+            {traces.length === 0 ? (
+              <div className="text-xs text-muted">No Zespan trace events recorded yet.</div>
+            ) : (
+              traces.map((t) => (
+                <div key={t.id} className="rounded-lg bg-white px-3 py-2 text-xs ring-1 ring-teal-100">
+                  <div className="flex items-center justify-between gap-2 font-semibold text-teal-950">
+                    <span>{t.title}</span>
+                    <span className="font-mono text-[10px] text-muted">{t.category}</span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-muted">{t.detail}</div>
+                </div>
+              ))
+            )}
+          </div>
         )}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-2">
+      </section>
+
+      {/* Next Step Action */}
+      <section className="rounded-2xl border border-teal-100 bg-white p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-teal-950">
-              3. {isSigned ? 'Doctor Locked & Ready to Export' : 'Mandatory Physician Sign-Off'}
+              {isSigned ? `Signed & Locked by ${encounter.guardrails?.signed_by || clinic.attending_doctor}` : 'Ready for Physician Sign-Off'}
             </h2>
             <p className="mt-0.5 text-xs text-muted">
               {isSigned
-                ? `Approved by ${encounter.guardrails?.signed_by || clinic.attending_doctor}${
-                    !isReady ? ` · ${missingItems.length} insurer item(s) still open` : ' · Ready for Medi Assist / Star Health / NHCX upload'
-                  }`
-                : 'ClinicaVoice is strictly assistive — packets stay locked until the attending doctor approves.'}
+                ? 'Pre-auth dossier verified and locked for insurer submission.'
+                : 'Doctor approves on the next step or via 1-tap mobile phone link.'}
             </p>
           </div>
+          {!isSigned ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={onShareDoctorLink} disabled={pingLoading} className="whitespace-nowrap shrink-0">
+                <Icon name="phone" className="size-4" /> {pingLoading ? 'Creating…' : 'Send 1-Tap Mobile Link'}
+              </Button>
+              <Button size="sm" onClick={onContinueToSignOff} className="whitespace-nowrap shrink-0">
+                Continue to Sign-Off <Icon name="arrow" className="size-4" />
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={onDownloadPdf}>
+                <Icon name="doc" className="size-4" /> Download A4 PDF
+              </Button>
+              <Button size="sm" variant="outline" onClick={onOpenPreview}>
+                <Icon name="printer" className="size-4" /> Preview
+              </Button>
+              <Button size="sm" variant="outline" onClick={onExportFhir}>
+                <Icon name="shield" className="size-4" /> Export FHIR R4
+              </Button>
+            </div>
+          )}
         </div>
-
-        {!isSigned ? (
-          <div className="mt-4 flex flex-wrap gap-2.5">
-            <Button size="sm" onClick={onSwitchToDoctor} className="whitespace-nowrap shrink-0">
-              <Icon name="stetho" className="size-4" /> Switch to Doctor Sign-Off
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onShareDoctorLink}
-              disabled={pingLoading}
-              className="whitespace-nowrap shrink-0"
-            >
-              <Icon name="phone" className="size-4" /> {pingLoading ? 'Creating Link…' : 'Send 1-Tap Mobile Link'}
-            </Button>
-          </div>
-        ) : (
-          <div className="mt-4 flex flex-wrap gap-2.5">
-            <Button size="sm" onClick={onDownloadPdf} className="whitespace-nowrap shrink-0">
-              <Icon name="doc" className="size-4" /> Download A4 PDF
-            </Button>
-            <Button size="sm" variant="outline" onClick={onOpenPreview} className="whitespace-nowrap shrink-0">
-              <Icon name="printer" className="size-4" /> Preview / Print Packet
-            </Button>
-            <Button size="sm" variant="outline" onClick={onExportFhir} className="whitespace-nowrap shrink-0">
-              <Icon name="shield" className="size-4" /> Export NHCX FHIR R4
-            </Button>
-          </div>
-        )}
       </section>
     </div>
   )
