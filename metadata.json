@@ -1,0 +1,7 @@
+{
+  "name": "ClinicaVoice",
+  "description": "Voice-first cashless insurance pre-authorization copilot for Indian hospital wards and TPA desks. Converts 20-second clinical dictation into ABDM SOAP notes, ICD-10-CM codes, insurer audits, and NHCX FHIR R4 packets.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}

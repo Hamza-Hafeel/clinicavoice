@@ -92,12 +92,6 @@ export type Encounter = {
     checks: Array<{ rule: string; status: string; detail: string }>
   }
   attachments?: AttachmentItem[]
-  mobile_draft?: {
-    text: string
-    doctor_name: string
-    is_speaking: boolean
-    updated_at: string
-  } | null
   last_room_name?: string | null
   updated_at: string
 }
@@ -347,6 +341,19 @@ export async function fetchEncounterPdfBlob(encounterId: string, clinicId = 'coa
   return res.blob()
 }
 
+export function updateEncounterConsent(
+  encounterId: string,
+  granted: boolean,
+  clinicId = 'coastalcare',
+  role: StaffRole = 'billing',
+) {
+  return reqJson<Encounter>(`/api/encounters/${encodeURIComponent(encounterId)}/consent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Clinic-Id': clinicId, 'X-Staff-Role': role },
+    body: JSON.stringify({ granted }),
+  })
+}
+
 export function resetEncounter(encounterId: string, clinicId = 'coastalcare', role: StaffRole = 'doctor') {
   return reqJson<Encounter>(`/api/encounters/${encodeURIComponent(encounterId)}/reset`, {
     method: 'POST',
@@ -362,6 +369,7 @@ export function startVoiceSession(body: {
   dpdp_preauthorized?: boolean
 }) {
   return reqJson<{
+    mode?: 'heykoala' | 'browser_fallback'
     token: string
     room_name: string
     agent_name: string
@@ -438,20 +446,6 @@ export type DoctorPingContext = {
 
 export function fetchDoctorPing(token: string) {
   return reqJson<DoctorPingContext>(`/api/doctor-ping/${encodeURIComponent(token)}`)
-}
-
-export function sendDoctorPingLive(
-  token: string,
-  body: { draft_text: string; doctor_name?: string; is_speaking?: boolean },
-) {
-  return reqJson<{ ok: boolean; mobile_draft: Encounter['mobile_draft'] }>(
-    `/api/doctor-ping/${encodeURIComponent(token)}/live`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    },
-  )
 }
 
 export function completeDoctorPing(
