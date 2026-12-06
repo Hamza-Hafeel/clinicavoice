@@ -321,9 +321,10 @@ export default function PresentPage() {
               <button
                 key={s.n}
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setIdx(i)}
                 className={cx(
-                  'h-8 rounded-full px-3 text-xs font-semibold transition',
+                  'h-8 rounded-full px-3 text-xs font-semibold transition outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/50',
                   i === idx
                     ? isDark
                       ? 'bg-white text-teal-900'
@@ -340,7 +341,7 @@ export default function PresentPage() {
           <a
             href="/#/app"
             className={cx(
-              'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+              'rounded-full px-4 py-1.5 text-xs font-semibold transition outline-none focus:outline-none',
               isDark ? 'bg-white text-teal-900 hover:bg-teal-50' : 'bg-teal-700 text-white hover:bg-teal-800',
             )}
           >
