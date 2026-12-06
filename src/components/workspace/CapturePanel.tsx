@@ -1,6 +1,63 @@
+import { useEffect, useRef } from 'react'
 import { Button, Icon, WaveBars, cx } from '../ui'
 import type { Encounter } from '../../lib/api'
 import { SAMPLE_DICTATIONS, redactPii } from '../../lib/clinicalEngine'
+
+export interface VoiceTurn {
+  id: string
+  speaker: 'agent' | 'user'
+  text: string
+  final?: boolean
+}
+
+export function VoiceChatFeed({ turns, live }: { turns: VoiceTurn[]; live: boolean }) {
+  const boxRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (boxRef.current) {
+      boxRef.current.scrollTop = boxRef.current.scrollHeight
+    }
+  }, [turns])
+
+  if (turns.length === 0 && !live) return null
+
+  return (
+    <div className="mt-3.5 rounded-xl border border-teal-100 bg-[#f7fbfb] p-3">
+      <div className="mb-2 flex items-center justify-between text-[11px] font-semibold text-teal-800">
+        <span>Hey Koala Live Transcript</span>
+        {live && <span className="text-[#0c7a5d]">● Live</span>}
+      </div>
+      <div ref={boxRef} className="max-h-44 space-y-2 overflow-y-auto pr-1">
+        {turns.length === 0 ? (
+          <div className="text-xs text-muted">Connecting to ClinicaVoice Copilot…</div>
+        ) : (
+          turns.map((t) => (
+            <div key={t.id} className={cx('flex', t.speaker === 'user' ? 'justify-end' : 'justify-start')}>
+              <div
+                className={cx(
+                  'max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed shadow-xs',
+                  t.speaker === 'user'
+                    ? 'rounded-br-sm bg-teal-700 text-white'
+                    : 'rounded-bl-sm bg-white text-teal-950 ring-1 ring-teal-200/80',
+                )}
+              >
+                <div
+                  className={cx(
+                    'mb-0.5 text-[10px] font-semibold',
+                    t.speaker === 'user' ? 'text-teal-100' : 'text-teal-700',
+                  )}
+                >
+                  {t.speaker === 'user' ? 'You' : 'Hey Koala Copilot'}
+                </div>
+                <div>{t.text}</div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  )
+}
 
 export const VOICE_LANGS = [
   ['en-IN', 'EN'],
@@ -18,7 +75,7 @@ interface CapturePanelProps {
   voiceLang: VoiceLang
   onVoiceLangChange: (lang: VoiceLang) => void
   recording: boolean
-  copilotReply?: string | null
+  voiceTurns?: VoiceTurn[]
   onToggleVoice: () => void
   uploadingProof: boolean
   onTriggerUpload: () => void
@@ -34,7 +91,7 @@ export function CapturePanel({
   voiceLang,
   onVoiceLangChange,
   recording,
-  copilotReply,
+  voiceTurns = [],
   onToggleVoice,
   uploadingProof,
   onTriggerUpload,
@@ -122,12 +179,8 @@ export function CapturePanel({
           </Button>
         </div>
 
-        {/* Live Copilot feedback */}
-        {copilotReply && (
-          <div className="mt-3 rounded-xl border border-teal-200 bg-teal-50/80 px-3.5 py-2.5 text-xs text-teal-950">
-            <span className="font-semibold text-teal-800">Hey Koala Copilot:</span> {copilotReply}
-          </div>
-        )}
+        {/* Live Hey Koala Chat Transcript */}
+        <VoiceChatFeed turns={voiceTurns} live={recording} />
 
         {/* Clinical transcript box */}
         <div className="mt-4">

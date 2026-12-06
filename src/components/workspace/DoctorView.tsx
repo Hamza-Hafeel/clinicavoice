@@ -1,7 +1,7 @@
 import { Button, Icon, WaveBars, cx } from '../ui'
 import type { Clinic, Encounter } from '../../lib/api'
 import { getGapQuickMacros } from '../../lib/clinicalEngine'
-import { VOICE_LANGS, type VoiceLang } from './CapturePanel'
+import { VOICE_LANGS, VoiceChatFeed, type VoiceLang, type VoiceTurn } from './CapturePanel'
 
 interface DoctorViewProps {
   encounter: Encounter
@@ -11,7 +11,7 @@ interface DoctorViewProps {
   voiceLang: VoiceLang
   onVoiceLangChange: (lang: VoiceLang) => void
   recording: boolean
-  copilotReply?: string | null
+  voiceTurns?: VoiceTurn[]
   onToggleVoice: () => void
   uploadingProof: boolean
   onTriggerUpload: () => void
@@ -35,7 +35,7 @@ export function DoctorView({
   voiceLang,
   onVoiceLangChange,
   recording,
-  copilotReply,
+  voiceTurns = [],
   onToggleVoice,
   uploadingProof,
   onTriggerUpload,
@@ -125,11 +125,7 @@ export function DoctorView({
           </Button>
         </div>
 
-        {copilotReply && (
-          <div className="mt-3 rounded-xl border border-teal-200 bg-teal-50/80 px-3.5 py-2.5 text-xs text-teal-950">
-            <span className="font-semibold text-teal-800">Hey Koala Copilot:</span> {copilotReply}
-          </div>
-        )}
+        <VoiceChatFeed turns={voiceTurns} live={recording} />
 
         <textarea
           value={noteInput}

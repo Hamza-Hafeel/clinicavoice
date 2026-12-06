@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import { HeyKoalaCall } from '@heykoalaai/client'
 import { Button, Icon, cx } from '../components/ui'
 import { Sidebar } from '../components/workspace/Sidebar'
-import { CapturePanel, type VoiceLang } from '../components/workspace/CapturePanel'
+import { CapturePanel, type VoiceLang, type VoiceTurn } from '../components/workspace/CapturePanel'
 import { AuditPanel } from '../components/workspace/AuditPanel'
 import { DoctorView } from '../components/workspace/DoctorView'
 import { AdmitPatientModal, DoctorShareModal, PacketPreviewModal } from '../components/workspace/Modals'
@@ -64,7 +64,7 @@ export default function Workspace() {
   // Capture & Voice
   const [voiceLang, setVoiceLang] = useState<VoiceLang>('en-IN')
   const [recording, setRecording] = useState(false)
-  const [copilotReply, setCopilotReply] = useState<string | null>(null)
+  const [voiceTurns, setVoiceTurns] = useState<VoiceTurn[]>([])
   const [noteInput, setNoteInput] = useState('')
   const [uploadingProof, setUploadingProof] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
@@ -138,7 +138,7 @@ export default function Workspace() {
     if (!activeEnc) return
     setNoteInput(activeEnc.doctor_dictation || activeEnc.intake?.transcript || '')
     setDoctorPing(null)
-    setCopilotReply(null)
+    setVoiceTurns([])
   }, [activeEnc?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -181,7 +181,7 @@ export default function Workspace() {
     }
 
     // 1. Primary path: Live Hey Koala WebRTC voice copilot
-    setCopilotReply(null)
+    setVoiceTurns([])
     try {
       const voiceSession = await startVoiceSession({
         encounter_id: activeEnc.id,
@@ -196,6 +196,13 @@ export default function Workspace() {
         koalaRef.current = call
         let hadUserSpeech = false
 
+        const upsertTurn = (turn: VoiceTurn) => {
+          setVoiceTurns((prev) => {
+            const idx = prev.findIndex((t) => t.id === turn.id)
+            return idx === -1 ? [...prev, turn] : prev.map((t, i) => (i === idx ? turn : t))
+          })
+        }
+
         call.on('status', (s) => {
           if (s === 'listening' || s === 'thinking' || s === 'speaking') {
             setRecording(true)
@@ -207,16 +214,13 @@ export default function Workspace() {
         })
 
         call.on('transcript', (seg) => {
-          if (seg.speaker === 'agent') {
-            const reply = seg.text.trim()
-            if (reply && seg.final) setCopilotReply(reply)
-            return
+          const text = seg.speaker === 'user' ? cleanVoiceText(seg.text) : seg.text.trim()
+          if (!text) return
+          upsertTurn({ id: seg.id, speaker: seg.speaker, text, final: seg.final })
+          if (seg.speaker === 'user' && seg.final) {
+            hadUserSpeech = true
+            setNoteInput((prev) => `${prev.trim()} ${text}`.trim())
           }
-          if (seg.speaker !== 'user') return
-          const cleaned = cleanVoiceText(seg.text)
-          if (!cleaned || !seg.final) return
-          hadUserSpeech = true
-          setNoteInput((prev) => `${prev.trim()} ${cleaned}`.trim())
         })
 
         call.on('error', (err) => {
@@ -273,7 +277,10 @@ export default function Workspace() {
       let text = ''
       for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript
       const clean = cleanVoiceText(text)
-      if (clean) setNoteInput(base + clean)
+      if (clean) {
+        setNoteInput(base + clean)
+        setVoiceTurns([{ id: 'browser-mic-live', speaker: 'user', text: clean, final: true }])
+      }
     }
     rec.onerror = (e) => {
       setRecording(false)
@@ -687,7 +694,7 @@ export default function Workspace() {
                   voiceLang={voiceLang}
                   onVoiceLangChange={setVoiceLang}
                   recording={recording}
-                  copilotReply={copilotReply}
+                  voiceTurns={voiceTurns}
                   onToggleVoice={handleToggleVoice}
                   uploadingProof={uploadingProof}
                   onTriggerUpload={() => proofInputRef.current?.click()}
@@ -776,7 +783,7 @@ export default function Workspace() {
                 voiceLang={voiceLang}
                 onVoiceLangChange={setVoiceLang}
                 recording={recording}
-                copilotReply={copilotReply}
+                voiceTurns={voiceTurns}
                 onToggleVoice={handleToggleVoice}
                 uploadingProof={uploadingProof}
                 onTriggerUpload={() => proofInputRef.current?.click()}
