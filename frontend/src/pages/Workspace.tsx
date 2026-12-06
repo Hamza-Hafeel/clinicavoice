@@ -97,7 +97,7 @@ export default function Workspace() {
   const [auth, setAuth] = useState<AuthSession | null>(null)
   const [clinics, setClinics] = useState<Clinic[]>([])
   const [activeClinicId, setActiveClinicId] = useState('coastalcare')
-  const [staffRole, setStaffRole] = useState<StaffRole>('doctor')
+  const [staffRole, setStaffRole] = useState<StaffRole>('billing')
   const [encounters, setEncounters] = useState<Encounter[]>([])
   const [selectedId, setSelectedId] = useState('IPD-104')
   const [traces, setTraces] = useState<TraceEvent[]>([])
@@ -207,9 +207,16 @@ export default function Workspace() {
 
   const activeEnc = encounters.find((e) => e.id === selectedId) || encounters[0] || null
   const selfPay = isSelfPayInsurer(activeEnc?.insurer)
+  const isDoctorRole = staffRole === 'doctor'
   const billSentToReception = Boolean(
     activeEnc && (billSentByEnc[activeEnc.id] || activeEnc.status === 'sent_to_reception'),
   )
+
+  useEffect(() => {
+    if (isDoctorRole && step === 2) {
+      setStep(1)
+    }
+  }, [isDoctorRole, step])
 
   useEffect(() => {
     if (!activeEnc) return
@@ -682,11 +689,13 @@ export default function Workspace() {
     .slice(0, 2)
     .toUpperCase()
 
-  const stepTabs = [
-    { label: '1. Admission Voice' },
-    { label: '2. SOAP & ICD-10' },
-    { label: selfPay ? '3. Billing & Sign-off' : '3. TPA & Sign-off' },
-  ]
+  const stepTabs = isDoctorRole
+    ? [{ label: '1. Clinical Voice' }, { label: '2. SOAP & Sign-Off' }]
+    : [
+        { label: '1. Intake / Slip OCR' },
+        { label: '2. ABDM SOAP & ICD-10' },
+        { label: '3. TPA Pre-Auth & Export' },
+      ]
 
   const sidebar = (
     <div className="flex h-full flex-col overflow-x-hidden overflow-y-auto bg-[#074448] p-4 text-white">
@@ -702,7 +711,7 @@ export default function Workspace() {
         <div className="mt-5 rounded-xl bg-white/10 p-3 ring-1 ring-white/15">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">Private Clinic</span>
-            {staffRole === 'doctor' && (
+            {(staffRole === 'doctor' || staffRole === 'billing') && (
               <button
                 onClick={() => setInviteOpen(true)}
                 className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-white/25"
@@ -771,8 +780,10 @@ export default function Workspace() {
           const r = q.tpa_audit?.claim_readiness_pct ?? 0
           const qBadge = q.guardrails?.doctor_signed_off
             ? 'Signed'
-            : qSelfPay
-            ? 'Self-Pay'
+            : isDoctorRole
+            ? q.soap?.subjective
+              ? 'Sign-Off Needed'
+              : 'Pending Note'
             : r >= 85
             ? 'TPA Ready'
             : `${r}% Proof Needed`
@@ -805,7 +816,7 @@ export default function Workspace() {
                     <span className={cx('text-[10px] font-mono', active ? 'text-muted' : 'text-teal-200')}>{q.id}</span>
                   </div>
                   <div className={cx('truncate text-xs', active ? 'text-muted' : 'text-teal-100/80')}>
-                    {q.insurer} · {qBadge}
+                    {isDoctorRole ? qBadge : `${q.insurer} · ${qBadge}`}
                   </div>
                 </div>
               </button>
@@ -815,7 +826,7 @@ export default function Workspace() {
       </ul>
 
       <div className="mt-auto pt-6">
-        {totalAtRisk > 0 && (
+        {!isDoctorRole && totalAtRisk > 0 && (
           <div className="mb-3 rounded-xl bg-white/10 p-3.5 ring-1 ring-white/15">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">Claims at risk</div>
             <div className="mt-1 text-xl font-bold tabular-nums">{inr(totalAtRisk)}</div>
@@ -872,26 +883,32 @@ export default function Workspace() {
                     <span className="rounded-md bg-teal-50 px-2 py-0.5 font-mono text-xs font-semibold text-teal-800 ring-1 ring-teal-200">
                       {activeEnc.id}
                     </span>
-                    <Pill tone="lav">
-                      {activeEnc.insurer} {activeEnc.policy_no ? `· ${activeEnc.policy_no}` : ''}
-                    </Pill>
+                    {!isDoctorRole && (
+                      <Pill tone="lav">
+                        {activeEnc.insurer} {activeEnc.policy_no ? `· ${activeEnc.policy_no}` : ''}
+                      </Pill>
+                    )}
                   </div>
                   <div className="mt-0.5 text-xs text-muted">
                     {activeClinic.name}, {activeClinic.city}
-                    {` · Est. Bill ${inr(activeEnc.estimated_bill_inr || 0)}`}
+                    {isDoctorRole
+                      ? ` · ${activeEnc.ward_category || 'Semi-Private Ward'}`
+                      : ` · Est. Bill ${inr(activeEnc.estimated_bill_inr || 0)}`}
                   </div>
                 </>
               ) : (
                 <>
                   <div className="font-semibold text-teal-950">{activeClinic.name}</div>
-                  <div className="text-xs text-muted">{activeClinic.city} · Cashless TPA Workspace</div>
+                  <div className="text-xs text-muted">
+                    {activeClinic.city} · {isDoctorRole ? 'Clinical Review Workspace' : 'Cashless TPA Workspace'}
+                  </div>
                 </>
               )}
             </div>
           </div>
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            {activeEnc && (
+            {activeEnc && !isDoctorRole && (
               <Button size="sm" variant="outline" onClick={() => handlePingDoctor(true)} disabled={pingLoading}>
                 <Icon name="phone" className="size-3.5" />
                 {pingLoading ? 'Creating Link…' : 'Share Doctor Link'}
@@ -923,9 +940,9 @@ export default function Workspace() {
                     onChange={(e) => setStaffRole(e.target.value as StaffRole)}
                     className="cursor-pointer bg-transparent font-semibold text-teal-900 outline-none"
                   >
-                    <option value="doctor">{activeClinic.attending_doctor} (Doctor)</option>
-                    <option value="billing">{activeClinic.billing_officer} (Billing)</option>
-                    <option value="reception">{activeClinic.reception_desk} (Reception)</option>
+                    <option value="billing">{activeClinic.billing_officer} (TPA Helpdesk)</option>
+                    <option value="doctor">{activeClinic.attending_doctor} (Doctor · Clinical Only)</option>
+                    <option value="reception">{activeClinic.reception_desk} (Admission Desk)</option>
                   </select>
                 </label>
                 <a
@@ -968,10 +985,10 @@ export default function Workspace() {
             </nav>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              {selfPay ? (
-                <span className="rounded-lg bg-white px-2.5 py-1 font-medium text-teal-900 ring-1 ring-teal-200">
-                  Self-Pay · <strong>{inr(activeEnc.estimated_bill_inr || 0)}</strong>
-                </span>
+              {isDoctorRole ? (
+                <Pill tone={isSigned ? 'ok' : 'amber'}>
+                  <Icon name="lock" className="size-3.5" /> {isSigned ? 'Signed & Locked' : 'Clinical Sign-Off Pending'}
+                </Pill>
               ) : (
                 <>
                   <span className="rounded-lg bg-white px-2.5 py-1 font-medium ring-1 ring-teal-100">
@@ -1088,40 +1105,43 @@ export default function Workspace() {
                 </div>
               </div>
 
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-teal-200 bg-[#f9fcfc] px-4 py-3">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-teal-950">Paper Slip or Lab PDF?</div>
-                    <div className="text-[11px] text-muted">Upload slip photo or PDF — zero typing.</div>
+              {!isDoctorRole && (
+                <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-teal-200 bg-[#f9fcfc] px-4 py-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-teal-950">Paper Slip or Lab PDF?</div>
+                      <div className="text-[11px] text-muted">Upload slip photo or PDF — zero typing.</div>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => proofInputRef.current?.click()} disabled={uploadingProof}>
+                      <Icon name="upload" className="size-4" />
+                      {uploadingProof ? 'Extracting…' : 'Upload PDF / Slip'}
+                    </Button>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => proofInputRef.current?.click()} disabled={uploadingProof}>
-                    <Icon name="upload" className="size-4" />
-                    {uploadingProof ? 'Extracting…' : 'Upload PDF / Slip'}
-                  </Button>
-                </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/40 px-4 py-3">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-teal-950">Doctor Without Laptop?</div>
-                    <div className="text-[11px] text-muted">Send a 1-tap phone dictation &amp; lock link.</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/40 px-4 py-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-teal-950">Doctor Without Laptop?</div>
+                      <div className="text-[11px] text-muted">Send a 1-tap phone dictation &amp; lock link.</div>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => handlePingDoctor(true)} disabled={pingLoading}>
+                      <Icon name="phone" className="size-4" />
+                      {pingLoading ? 'Creating…' : 'Share to Phone'}
+                    </Button>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => handlePingDoctor(true)} disabled={pingLoading}>
-                    <Icon name="phone" className="size-4" />
-                    {pingLoading ? 'Creating…' : 'Share to Phone'}
-                  </Button>
                 </div>
-              </div>
+              )}
 
               <div ref={transcriptBoxRef} className="mt-4 max-h-80 space-y-2.5 overflow-y-auto" aria-live="polite">
                 {liveCallState !== 'idle' && (
                   <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-3 text-xs text-teal-950">
                     <div className="font-semibold">
-                      TPA Case Open: {activeEnc.patient_name} ({activeEnc.age_sex}) · {activeEnc.insurer} · {activeEnc.ward_category || 'Semi-Private Ward'}
-                      {!selfPay && ` · ${inr(activeEnc.estimated_bill_inr || 0)}`}
+                      {isDoctorRole
+                        ? `Patient Open: ${activeEnc.patient_name} (${activeEnc.age_sex}) · ${activeEnc.ward_category || 'Semi-Private Ward'}`
+                        : `TPA Case Open: ${activeEnc.patient_name} (${activeEnc.age_sex}) · ${activeEnc.insurer} · ${activeEnc.ward_category || 'Semi-Private Ward'} · ${inr(activeEnc.estimated_bill_inr || 0)}`}
                     </div>
                     <div className="mt-1 text-muted">
-                      {selfPay
-                        ? 'Self-Pay / Cash visit — dictate clinical summary.'
+                      {isDoctorRole
+                        ? 'Dictate clinical findings, baseline vitals, and admission plan.'
                         : missingItems.length > 0
                         ? `Missing for TPA (${missingItems.length}): ${missingItems.join(' · ')}`
                         : 'All mandatory TPA proofs verified — dictate clinical update.'}
@@ -1286,8 +1306,8 @@ export default function Workspace() {
                 <Button size="lg" className="mt-4 w-full" onClick={generateSoap} disabled={soapState === 'loading'}>
                   {soapState === 'loading'
                     ? 'Generating ABDM SOAP note…'
-                    : selfPay
-                    ? 'Generate SOAP Note'
+                    : isDoctorRole
+                    ? 'Generate ABDM SOAP Note'
                     : 'Generate SOAP & Run TPA Audit'}
                 </Button>
               </Card>
@@ -1390,45 +1410,50 @@ export default function Workspace() {
                     </div>
                   )}
 
-                  <div className={cx('mt-5 rounded-xl p-4', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                      <div>
-                        {selfPay ? (
-                          <>
-                            <div className="text-sm font-semibold text-teal-950">Self-Pay OPD Visit · Ready for Billing</div>
-                            <div className="text-xs text-muted">No TPA pre-auth required · Direct billing at reception</div>
-                          </>
-                        ) : (
-                          <>
-                            <div className="text-sm font-semibold text-teal-950">{readiness}% ready for {activeEnc.insurer}</div>
-                            <div className="text-xs text-muted">
-                              {missingItems.length} proof{missingItems.length === 1 ? '' : 's'} missing · {inr(activeEnc.tpa_audit?.estimated_deduction_at_risk_inr || 0)} at risk
-                            </div>
-                          </>
-                        )}
-                      </div>
-                      {selfPay ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button size="sm" onClick={handleSendForBilling} disabled={sendingBilling}>
-                            {sendingBilling ? 'Sending…' : 'Send for billing'}
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={() => goto(2)}>
-                            Billing &amp; Sign-off <Icon name="arrow" className="size-4" />
-                          </Button>
+                  {isDoctorRole ? (
+                    <div className={cx('mt-5 rounded-xl p-4', isSigned ? 'bg-ok-soft' : 'border border-teal-200 bg-[#f8fbfb]')}>
+                      {missingItems.length > 0 && !isSigned && (
+                        <div className="mb-3 rounded-lg bg-amber-50 p-3 text-xs text-teal-950 ring-1 ring-amber-200">
+                          <div className="font-semibold text-amber-900">Clinical Clarifications Requested by Helpdesk:</div>
+                          <ul className="mt-1 list-disc pl-4 text-muted">
+                            {missingItems.map((item, i) => (
+                              <li key={i}>{item}</li>
+                            ))}
+                          </ul>
                         </div>
-                      ) : (
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-sm font-semibold text-teal-950">
+                            {isSigned ? 'Clinical Note Signed & Locked' : 'Ready for Physician Sign-Off'}
+                          </div>
+                          <div className="text-xs text-muted">
+                            {isSigned
+                              ? `Approved by ${activeEnc.guardrails?.signed_by || activeClinic.attending_doctor} · Released to TPA Helpdesk`
+                              : 'Lock clinical note & release to Hospital TPA Helpdesk'}
+                          </div>
+                        </div>
+                        <Button size="sm" disabled={isSigned || signing} onClick={handleSignOff}>
+                          <Icon name={isSigned ? 'lock' : 'check'} className="size-4" />
+                          {signing ? 'Signing…' : isSigned ? 'Signed & Locked' : 'Approve & Sign Off'}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className={cx('mt-5 rounded-xl p-4', missingItems.length ? 'bg-alert-soft' : 'bg-ok-soft')}>
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                          <div className="text-sm font-semibold text-teal-950">{readiness}% ready for {activeEnc.insurer}</div>
+                          <div className="text-xs text-muted">
+                            {missingItems.length} proof{missingItems.length === 1 ? '' : 's'} missing · {inr(activeEnc.tpa_audit?.estimated_deduction_at_risk_inr || 0)} at risk
+                          </div>
+                        </div>
                         <Button size="sm" onClick={() => goto(2)}>
                           Open TPA Pre-Auth Desk <Icon name="arrow" className="size-4" />
                         </Button>
-                      )}
-                    </div>
-                    {selfPay && billSentToReception && (
-                      <div className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-900" role="status">
-                        <Icon name="check" className="size-4 text-emerald-700" strokeWidth={2.5} />
-                        The bill is sent successfully to the reception
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </>
               )}
             </Card>

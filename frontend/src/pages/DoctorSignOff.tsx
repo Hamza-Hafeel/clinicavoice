@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Icon, Logo, Pill, ReadinessRing, cx } from '../components/ui'
+import { Button, Icon, Logo, Pill, cx } from '../components/ui'
 import { completeDoctorPing, fetchDoctorPing, type DoctorPingContext } from '../lib/api'
 
 type SpeechRec = {
@@ -114,8 +114,8 @@ export default function DoctorSignOff() {
       setDictation('')
       setDoneBanner(
         approveAndLock
-          ? `Signed & locked by ${res.doctor_name} · Readiness ${res.encounter.tpa_audit?.claim_readiness_pct ?? 95}% · Zespan span logged`
-          : `Missing proof submitted · Updated readiness ${res.encounter.tpa_audit?.claim_readiness_pct ?? 95}%`,
+          ? `Signed & locked by ${res.doctor_name}. Sent back to hospital desk.`
+          : 'Clinical update sent to hospital desk.',
       )
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit clarification')
@@ -125,8 +125,7 @@ export default function DoctorSignOff() {
   }
 
   const enc = ctx?.encounter
-  const missing = enc?.tpa_audit?.missing_items || []
-  const readiness = enc?.tpa_audit?.claim_readiness_pct ?? 0
+  const requestedClinicalItems = enc?.tpa_audit?.missing_items || []
   const isSigned = Boolean(enc?.guardrails?.doctor_signed_off)
 
   return (
@@ -134,26 +133,26 @@ export default function DoctorSignOff() {
       <div className="mx-auto max-w-md space-y-4">
         <div className="flex items-center justify-between">
           <Logo />
-          <a href="/#/app" className="text-xs font-semibold text-teal-800 hover:text-teal-950 underline underline-offset-4">
-            Open TPA Desk
-          </a>
+          <span className="rounded-full bg-teal-50 px-3 py-1 text-[11px] font-semibold text-teal-800 ring-1 ring-teal-200">
+            Doctor Mobile Sign-Off
+          </span>
         </div>
 
         <div className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-teal-100 sm:p-6">
           <div className="flex items-center justify-between gap-2">
             <Pill tone="teal">
-              <Icon name="phone" className="size-3.5" /> RMO 1-Tap Mobile Fix
+              <Icon name="phone" className="size-3.5" /> 1-Tap Clinical Sign-Off
             </Pill>
-            <span className="text-[11px] font-medium text-muted">Zero laptop needed</span>
+            <span className="text-[11px] font-medium text-muted">No billing screens</span>
           </div>
 
           {loading ? (
-            <div className="py-12 text-center text-sm text-muted">Loading patient case summary…</div>
+            <div className="py-12 text-center text-sm text-muted">Loading patient summary…</div>
           ) : error && !enc ? (
             <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</div>
           ) : enc && ctx ? (
             <div className="mt-4 space-y-5">
-              <div className="flex items-center justify-between gap-4 rounded-2xl bg-[#f7fbfb] p-4 ring-1 ring-teal-100">
+              <div className="flex items-start justify-between gap-3 rounded-2xl bg-[#f7fbfb] p-4 ring-1 ring-teal-100">
                 <div className="min-w-0">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-teal-700">
                     {ctx.clinic.name} · {enc.id}
@@ -162,34 +161,36 @@ export default function DoctorSignOff() {
                     {enc.patient_name}, {enc.age_sex}
                   </h1>
                   <div className="mt-0.5 text-xs text-muted">
-                    {enc.insurer} · {enc.ward_category || 'Semi-Private Ward'}
+                    {enc.ward_category || 'Semi-Private Ward'}
                   </div>
-                  {(enc.tpa_audit?.estimated_deduction_at_risk_inr ?? 0) > 0 && (
-                    <div className="mt-1.5 text-xs font-semibold text-alert">
-                      ₹{enc.tpa_audit.estimated_deduction_at_risk_inr.toLocaleString('en-IN')} cashless at risk
+                  {enc.intake?.chief_complaint && !enc.intake.chief_complaint.startsWith('Awaiting') && (
+                    <div className="mt-2 text-xs text-teal-900">
+                      <span className="font-semibold">Summary:</span> {enc.intake.chief_complaint}
                     </div>
                   )}
                 </div>
                 <div className="shrink-0">
-                  <ReadinessRing value={readiness} label="Ready" size={82} />
+                  <Pill tone={isSigned ? 'ok' : 'amber'}>{isSigned ? 'Signed' : 'Pending'}</Pill>
                 </div>
               </div>
 
               {ctx.note_for_doctor && (
                 <div className="rounded-xl bg-teal-50 px-3.5 py-2.5 text-xs text-teal-900 ring-1 ring-teal-200">
-                  <span className="font-semibold">TPA Coordinator Note:</span> {ctx.note_for_doctor}
+                  <span className="font-semibold">Desk Request:</span> {ctx.note_for_doctor}
                 </div>
               )}
 
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wider text-muted">
-                  {missing.length > 0 ? `Missing TPA Proofs (${missing.length})` : 'Checklist Status'}
+                  {requestedClinicalItems.length > 0
+                    ? `Clinical Details Needed (${requestedClinicalItems.length})`
+                    : 'Clinical Record Complete'}
                 </div>
-                {missing.length > 0 ? (
+                {requestedClinicalItems.length > 0 ? (
                   <ul className="mt-2 space-y-1.5">
-                    {missing.map((m, idx) => (
-                      <li key={idx} className="flex items-start gap-2 rounded-xl bg-alert-soft px-3.5 py-2 text-xs font-medium text-teal-950">
-                        <Icon name="x" className="mt-0.5 size-3.5 shrink-0 text-alert" strokeWidth={3} />
+                    {requestedClinicalItems.map((m, idx) => (
+                      <li key={idx} className="flex items-start gap-2 rounded-xl bg-amber-50 px-3.5 py-2 text-xs font-medium text-teal-950 ring-1 ring-amber-200">
+                        <Icon name="stetho" className="mt-0.5 size-3.5 shrink-0 text-amber-700" />
                         <span>{m}</span>
                       </li>
                     ))}
@@ -197,14 +198,14 @@ export default function DoctorSignOff() {
                 ) : (
                   <div className="mt-2 flex items-center gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-900 ring-1 ring-emerald-200">
                     <Icon name="check" className="size-4 text-emerald-600" strokeWidth={3} />
-                    All mandatory insurer proofs verified. Ready for physician sign-off.
+                    Clinical findings documented. Ready for your sign-off.
                   </div>
                 )}
               </div>
 
               <div className="rounded-2xl border border-teal-200 bg-[#f9fcfc] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-teal-950">20-Sec Voice Clarification</span>
+                  <span className="text-xs font-bold text-teal-950">Speak Clinical Note / Vitals</span>
                   <div className="flex gap-1">
                     {LANG_OPTIONS.map((l) => (
                       <button
@@ -284,12 +285,12 @@ export default function DoctorSignOff() {
                 >
                   <Icon name="lock" className="size-4" />
                   {submitting
-                    ? 'Updating & Locking…'
+                    ? 'Signing…'
                     : dictation.trim()
-                    ? 'Submit Voice Fix & Approve Sign-Off'
+                    ? 'Save Clinical Note & Approve'
                     : isSigned
                     ? 'Already Signed & Locked'
-                    : 'Approve & Lock Pre-Auth Packet'}
+                    : 'Approve & Sign Off Note'}
                 </Button>
                 {dictation.trim() && (
                   <Button
@@ -299,13 +300,13 @@ export default function DoctorSignOff() {
                     disabled={submitting}
                     onClick={() => submitQuickFix(false)}
                   >
-                    Send voice clarification without locking yet
+                    Save clinical note without locking yet
                   </Button>
                 )}
               </div>
 
               <p className="text-center text-[11px] text-muted">
-                Every voice clarification &amp; approval is recorded as a physician sign-off span via Zespan · DPDP Act 2023 compliant.
+                Physician approval is locked under your name · Hospital Helpdesk handles all TPA paperwork automatically.
               </p>
             </div>
           ) : null}

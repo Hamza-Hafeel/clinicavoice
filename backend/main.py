@@ -333,8 +333,8 @@ def auth_google_start(request: Request) -> RedirectResponse:
 @app.post("/api/clinics/plan")
 def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
     eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
-    if eff_role != "doctor":
-        raise HTTPException(status_code=403, detail="Only Clinic Admin / Doctor can change subscription plan")
+    if eff_role not in ("doctor", "billing"):
+        raise HTTPException(status_code=403, detail="Only Hospital Admin / Doctor or TPA Lead can change subscription plan")
     target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
     if not target_clinic or target_clinic == "__unassigned__":
         raise HTTPException(status_code=400, detail="Valid clinic_id required")
@@ -417,8 +417,8 @@ async def auth_google_callback(request: Request, code: Optional[str] = None, sta
 @app.post("/api/clinics/plan")
 def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
     eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
-    if eff_role != "doctor":
-        raise HTTPException(status_code=403, detail="Only Clinic Admin / Doctor can change subscription plan")
+    if eff_role not in ("doctor", "billing"):
+        raise HTTPException(status_code=403, detail="Only Hospital Admin / Doctor or TPA Lead can change subscription plan")
     target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
     if not target_clinic or target_clinic == "__unassigned__":
         raise HTTPException(status_code=400, detail="Valid clinic_id required")
@@ -439,8 +439,8 @@ def auth_logout() -> JSONResponse:
 @app.post("/api/clinics/plan")
 def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
     eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
-    if eff_role != "doctor":
-        raise HTTPException(status_code=403, detail="Only Clinic Admin / Doctor can change subscription plan")
+    if eff_role not in ("doctor", "billing"):
+        raise HTTPException(status_code=403, detail="Only Hospital Admin / Doctor or TPA Lead can change subscription plan")
     target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
     if not target_clinic or target_clinic == "__unassigned__":
         raise HTTPException(status_code=400, detail="Valid clinic_id required")
@@ -462,8 +462,8 @@ def get_clinic_members(request: Request, clinic_id: Optional[str] = Query(defaul
 @app.post("/api/clinics/members")
 def invite_clinic_member(body: InviteMemberBody, request: Request) -> dict[str, Any]:
     eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
-    if eff_role != "doctor":
-        raise HTTPException(status_code=403, detail="Only an Attending Physician / Clinic Admin can invite staff")
+    if eff_role not in ("doctor", "billing"):
+        raise HTTPException(status_code=403, detail="Only an Attending Physician or TPA Lead can invite staff")
     target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
     if not target_clinic or target_clinic == "__unassigned__":
         raise HTTPException(status_code=400, detail="Valid clinic_id required")
@@ -550,8 +550,8 @@ def create_clinic(body: CreateClinicBody, request: Request) -> JSONResponse:
 @app.post("/api/clinics/plan")
 def update_clinic_plan(body: UpdateClinicPlanBody, request: Request) -> dict[str, Any]:
     eff_clinic, eff_role, session = _effective_context(request, body.clinic_id)
-    if eff_role != "doctor":
-        raise HTTPException(status_code=403, detail="Only Clinic Admin / Doctor can change subscription plan")
+    if eff_role not in ("doctor", "billing"):
+        raise HTTPException(status_code=403, detail="Only Hospital Admin / Doctor or TPA Lead can change subscription plan")
     target_clinic = (session.get("clinic_id") if session and session.get("clinic_id") else None) or body.clinic_id or eff_clinic
     if not target_clinic or target_clinic == "__unassigned__":
         raise HTTPException(status_code=400, detail="Valid clinic_id required")
