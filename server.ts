@@ -1,10 +1,11 @@
 import express from 'express'
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer as createViteServer } from 'vite'
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
-import type { Clinic, Encounter, StaffRole, TraceEvent } from './src/lib/api'
+import type { AuthUser, Clinic, Encounter, StaffRole, TraceEvent } from './src/lib/api'
 import {
   SEED_CLINICS,
   analyzeClinicalNote,
@@ -18,6 +19,35 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT || 3000)
 
 const TOKEN_SECRET = process.env.AUTH_SESSION_SECRET || process.env.ADMIN_SECRET || 'clinicavoice-dev-secret'
+const AUTH_STORE_FILE = path.join(__dirname, '.auth-store.json')
+
+interface StoredAuthState {
+  users: Record<string, { email: string; name: string; picture: string }>
+  memberships: Record<string, { clinic_id: string; role: StaffRole; staff_name: string }>
+  customClinics: Clinic[]
+}
+
+function loadAuthStore(): StoredAuthState {
+  try {
+    if (fs.existsSync(AUTH_STORE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(AUTH_STORE_FILE, 'utf-8')) as Partial<StoredAuthState>
+      return {
+        users: parsed.users || {},
+        memberships: parsed.memberships || {},
+        customClinics: parsed.customClinics || [],
+      }
+    }
+  } catch {}
+  return { users: {}, memberships: {}, customClinics: [] }
+}
+
+function saveAuthStore(store: StoredAuthState) {
+  try {
+    fs.writeFileSync(AUTH_STORE_FILE, JSON.stringify(store, null, 2), { mode: 0o600 })
+  } catch {}
+}
+
+const authStore = loadAuthStore()
 
 function seedDefaultTraces(): TraceEvent[] {
   const ts = nowIso()
@@ -45,11 +75,63 @@ function seedDefaultTraces(): TraceEvent[] {
   ]
 }
 
-// In-memory store seeded with deterministic Dakshina Kannada IPD encounters
-let clinics: Clinic[] = SEED_CLINICS.map((c) => ({ ...c }))
+// In-memory store seeded with deterministic Dakshina Kannada IPD encounters + persisted custom clinics
+let clinics: Clinic[] = [
+  ...SEED_CLINICS.map((c) => ({ ...c })),
+  ...authStore.customClinics.filter((cc) => !SEED_CLINICS.some((sc) => sc.id === cc.id)),
+]
 let encounters: Encounter[] = getSeedEncounters()
 let traces: TraceEvent[] = seedDefaultTraces()
 let encounterSeq = 107
+
+function parseCookies(req: express.Request): Record<string, string> {
+  const raw = req.headers.cookie || ''
+  const out: Record<string, string> = {}
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=')
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim()
+      const v = part.slice(idx + 1).trim()
+      try {
+        out[k] = decodeURIComponent(v)
+      } catch {
+        out[k] = v
+      }
+    }
+  }
+  return out
+}
+
+function getSessionUser(req: express.Request): AuthUser | null {
+  const token = parseCookies(req).cv_session
+  if (!token) return null
+  const payload = verifyToken(token)
+  if (!payload || payload.kind !== 'session') return null
+  const email = String(payload.email || '').toLowerCase()
+  if (!email) return null
+  const mem = authStore.memberships[email]
+  return {
+    auth_mode: 'google',
+    email,
+    name: String(payload.name || email.split('@')[0]),
+    picture: String(payload.picture || ''),
+    clinic_id: mem?.clinic_id ?? (typeof payload.clinic_id === 'string' ? payload.clinic_id : null),
+    role: (mem?.role ?? payload.role ?? 'billing') as StaffRole,
+    staff_name: mem?.staff_name ?? (typeof payload.staff_name === 'string' ? payload.staff_name : String(payload.name || '')),
+  }
+}
+
+function setSessionCookie(res: express.Response, req: express.Request, user: AuthUser) {
+  const token = signToken({ kind: 'session', ...user }, 60 * 60 * 24 * 7)
+  const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https'
+  res.cookie('cv_session', token, {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: 'lax',
+    maxAge: 1000 * 60 * 60 * 24 * 7,
+    path: '/',
+  })
+}
 
 function nowIso(): string {
   return new Date().toISOString()
@@ -302,6 +384,7 @@ async function generateEncounterPdf(enc: Encounter, clinic: Clinic): Promise<Uin
 
 async function startServer() {
   const app = express()
+  app.set('trust proxy', 1)
   app.use(express.json({ limit: '10mb' }))
 
   app.get('/api/health', (_req, res) => {
@@ -318,16 +401,127 @@ async function startServer() {
     })
   })
 
-  app.get('/api/auth/me', (_req, res) => {
+  app.get('/api/auth/me', (req, res) => {
+    const cid = (process.env.GOOGLE_CLIENT_ID || '').trim()
+    const csec = (process.env.GOOGLE_CLIENT_SECRET || '').trim()
+    const user = getSessionUser(req)
     res.json({
-      authenticated: false,
-      google_oauth_ready: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
-      user: null,
+      authenticated: Boolean(user),
+      google_oauth_ready: Boolean(cid && csec),
+      user,
     })
   })
 
+  app.get('/api/auth/google/start', (req, res) => {
+    const cid = (process.env.GOOGLE_CLIENT_ID || '').trim()
+    const redirectUri = (
+      process.env.GOOGLE_REDIRECT_URI ||
+      `${(process.env.PUBLIC_BASE_URL || 'https://clinicavoice.nexusmod.works').replace(/\/$/, '')}/api/auth/google/callback`
+    ).trim()
+    if (!cid) return res.redirect('/#/login?error=google_oauth_not_configured')
+
+    const state = signToken({ kind: 'oauth_state', nonce: crypto.randomBytes(8).toString('hex') }, 600)
+    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https'
+    res.cookie('cv_oauth_state', state, {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax',
+      maxAge: 600 * 1000,
+      path: '/',
+    })
+    const params = new URLSearchParams({
+      client_id: cid,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      access_type: 'online',
+      prompt: 'select_account',
+    })
+    return res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`)
+  })
+
+  app.get('/api/auth/google/callback', async (req, res) => {
+    const errParam = typeof req.query.error === 'string' ? req.query.error : ''
+    if (errParam) return res.redirect(`/#/login?error=${encodeURIComponent(errParam)}`)
+
+    const code = typeof req.query.code === 'string' ? req.query.code : ''
+    const state = typeof req.query.state === 'string' ? req.query.state : ''
+    const expectedState = parseCookies(req).cv_oauth_state || ''
+    if (!code || !state || !expectedState || state !== expectedState || !verifyToken(state)) {
+      return res.redirect('/#/login?error=invalid_oauth_state')
+    }
+
+    const cid = (process.env.GOOGLE_CLIENT_ID || '').trim()
+    const csec = (process.env.GOOGLE_CLIENT_SECRET || '').trim()
+    const redirectUri = (
+      process.env.GOOGLE_REDIRECT_URI ||
+      `${(process.env.PUBLIC_BASE_URL || 'https://clinicavoice.nexusmod.works').replace(/\/$/, '')}/api/auth/google/callback`
+    ).trim()
+
+    try {
+      const tokRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: cid,
+          client_secret: csec,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }),
+      })
+      const tokData = (await tokRes.json()) as { access_token?: string }
+      if (!tokData.access_token) {
+        return res.redirect('/#/login?error=token_exchange_failed')
+      }
+      const uiRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+        headers: { Authorization: `Bearer ${tokData.access_token}` },
+      })
+      const profile = (await uiRes.json()) as { email?: string; name?: string; picture?: string }
+      const email = (profile.email || '').trim().toLowerCase()
+      if (!email) return res.redirect('/#/login?error=missing_email')
+      const name = (profile.name || email.split('@')[0]).trim()
+      const picture = (profile.picture || '').trim()
+
+      authStore.users[email] = { email, name, picture }
+      saveAuthStore(authStore)
+
+      const mem = authStore.memberships[email]
+      const sessionUser: AuthUser = {
+        auth_mode: 'google',
+        email,
+        name,
+        picture,
+        clinic_id: mem?.clinic_id || null,
+        role: mem?.role || 'billing',
+        staff_name: mem?.staff_name || name,
+      }
+      res.clearCookie('cv_oauth_state', { path: '/' })
+      setSessionCookie(res, req, sessionUser)
+      addTrace('AUTH', `Google Sign-In: ${name}`, mem ? `${email} · Clinic ${mem.clinic_id}` : `${email} · New clinic onboarding`, 'PASS')
+      return res.redirect(mem?.clinic_id ? '/#/app' : '/#/onboarding')
+    } catch {
+      return res.redirect('/#/login?error=google_network_error')
+    }
+  })
+
   app.post('/api/auth/logout', (_req, res) => {
+    res.clearCookie('cv_session', { path: '/' })
     res.json({ status: 'logged_out' })
+  })
+
+  app.post('/api/auth/switch-view', (req, res) => {
+    const user = getSessionUser(req)
+    if (!user) return res.status(401).json({ detail: 'Google authentication required' })
+    const nextRole: StaffRole = req.body?.role === 'doctor' ? 'doctor' : 'billing'
+    const updatedUser: AuthUser = { ...user, role: nextRole }
+    if (user.clinic_id && user.email) {
+      authStore.memberships[user.email] = { clinic_id: user.clinic_id, role: nextRole, staff_name: user.staff_name || user.name }
+      saveAuthStore(authStore)
+    }
+    setSessionCookie(res, req, updatedUser)
+    return res.json({ status: 'ok', user: updatedUser })
   })
 
   app.get('/api/clinics', (_req, res) => {
@@ -335,7 +529,7 @@ async function startServer() {
   })
 
   app.post('/api/clinics', (req, res) => {
-    const body = req.body as Partial<Clinic>
+    const body = req.body as Partial<Clinic> & { owner_role?: StaffRole }
     const name = (body.name || '').trim()
     if (!name) return res.status(400).json({ detail: 'Hospital name is required' })
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || `clinic-${Date.now()}`
@@ -345,12 +539,23 @@ async function startServer() {
       city: (body.city || 'Mangaluru').trim(),
       default_language: body.default_language || 'en-IN',
       attending_doctor: (body.attending_doctor || 'Attending Physician').trim(),
-      billing_officer: (body.billing_officer || 'TPA Desk').trim(),
+      billing_officer: (body.billing_officer || 'TPA Helpdesk').trim(),
       reception_desk: 'Admission Desk',
       plan: body.plan === 'starter' ? 'starter' : 'pro',
       subscription_status: 'active',
     }
     clinics.push(created)
+    authStore.customClinics.push(created)
+
+    const sessionUser = getSessionUser(req)
+    if (sessionUser?.email) {
+      const ownerRole: StaffRole = body.owner_role === 'doctor' ? 'doctor' : 'billing'
+      const staffName = ownerRole === 'doctor' ? created.attending_doctor : created.billing_officer
+      authStore.memberships[sessionUser.email] = { clinic_id: created.id, role: ownerRole, staff_name: staffName }
+      setSessionCookie(res, req, { ...sessionUser, clinic_id: created.id, role: ownerRole, staff_name: staffName })
+    }
+    saveAuthStore(authStore)
+    addTrace('AUTH', `Provisioned Facility: ${created.name}`, `Plan: ${(created.plan || 'pro').toUpperCase()}`, 'PASS')
     return res.json(created)
   })
 

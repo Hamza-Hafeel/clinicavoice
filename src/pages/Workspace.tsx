@@ -10,15 +10,18 @@ import { inr } from '../data/demo'
 import {
   analyzeEncounter,
   createDoctorPing,
+  fetchAuthMe,
   fetchClinics,
   fetchEncounterPdfBlob,
   fetchEncounters,
+  logoutAuth,
   resetEncounter,
   resolveEncounterGap,
   signOffEncounter,
   startVoiceSession,
   updateEncounterConsent,
   uploadEncounterProof,
+  type AuthSession,
   type Clinic,
   type DoctorPingLink,
   type Encounter,
@@ -45,6 +48,7 @@ function getSpeechRec(): SpeechRec | null {
 }
 
 export default function Workspace() {
+  const [auth, setAuth] = useState<AuthSession | null>(null)
   const [clinics, setClinics] = useState<Clinic[]>([])
   const [activeClinicId, setActiveClinicId] = useState('coastalcare')
   const [staffRole] = useState<StaffRole>('billing')
@@ -92,8 +96,20 @@ export default function Workspace() {
 
   const refreshAll = useCallback(
     async (clinicOverride?: string) => {
-      const cid = clinicOverride || activeClinicId
       try {
+        const authRes = await fetchAuthMe().catch(() => null)
+        if (authRes) {
+          setAuth(authRes)
+          if (authRes.authenticated && authRes.user && !authRes.user.clinic_id) {
+            window.location.hash = '#/onboarding'
+            return
+          }
+        }
+        const cid =
+          clinicOverride ||
+          (authRes?.authenticated && authRes.user?.clinic_id ? authRes.user.clinic_id : activeClinicId)
+        if (cid !== activeClinicId) setActiveClinicId(cid)
+
         const [encRes, clinicsRes] = await Promise.all([fetchEncounters(cid), fetchClinics()])
         setEncounters(encRes.encounters)
         setTraces(encRes.traces || [])
@@ -548,7 +564,7 @@ export default function Workspace() {
             </div>
           </div>
 
-          {/* Top Header Actions: Zespan Guardrails + Mobile Doctor Link */}
+          {/* Top Header Actions: Zespan Guardrails + Mobile Doctor Link + Google Account */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {activeEnc && (
               <>
@@ -568,6 +584,36 @@ export default function Workspace() {
                   {pingLoading ? 'Creating…' : 'Share Doctor Link'}
                 </Button>
               </>
+            )}
+            {auth?.authenticated && auth.user ? (
+              <div className="flex items-center gap-2 rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-xs">
+                {auth.user.picture ? (
+                  <img src={auth.user.picture} alt="" className="size-5 rounded-full" />
+                ) : (
+                  <span className="grid size-5 place-items-center rounded-full bg-teal-700 text-[10px] font-bold text-white">
+                    {auth.user.name.slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+                <span className="max-w-[120px] truncate font-semibold text-teal-950">{auth.user.name}</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await logoutAuth()
+                    setAuth({ authenticated: false, google_oauth_ready: true, user: null })
+                    window.location.hash = '#/login'
+                  }}
+                  className="text-muted underline hover:text-teal-950"
+                >
+                  Sign out
+                </button>
+              </div>
+            ) : (
+              <a
+                href="/#/login"
+                className="inline-flex h-8 items-center rounded-lg border border-teal-200 bg-white px-3 text-xs font-semibold text-teal-900 hover:bg-teal-50"
+              >
+                Google Sign-In
+              </a>
             )}
           </div>
         </div>
