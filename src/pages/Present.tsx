@@ -22,48 +22,30 @@ const SLIDES: SlideMeta[] = [
       </>
     ),
     render: () => (
-      <div className="mt-7 space-y-5">
-        <div className="grid gap-5 sm:grid-cols-3">
-          {[
-            {
-              stat: '10–18%',
-              label: 'Insured revenue lost',
-              sub: 'Short-settled or deducted when baseline vitals & lab proofs are missing on submission.',
-            },
-            {
-              stat: '₹1–2 Lakh',
-              label: 'Monthly bleed / 50-bed hospital',
-              sub: 'Post-discharge write-offs and rejected inpatient medical-necessity claims.',
-            },
-            {
-              stat: '30+ Insurers',
-              label: 'Across ~20 TPAs',
-              sub: 'Different portals, shifting IRDAI/GIPSA rules, and manual document checklists.',
-            },
-          ].map((card) => (
-            <div key={card.stat} className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/20 backdrop-blur-sm">
-              <div className="text-4xl font-bold tracking-tight text-white sm:text-5xl tabular-nums">{card.stat}</div>
-              <div className="mt-2.5 text-sm font-semibold text-teal-100">{card.label}</div>
-              <p className="mt-2 text-sm leading-relaxed text-teal-50/85">{card.sub}</p>
-            </div>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 rounded-2xl bg-black/20 p-4 ring-1 ring-white/15 sm:grid-cols-4">
-          {[
-            ['01', '2-line RMO slip scribbled between rounds'],
-            ['02', 'Billing clerk guesses portal fields'],
-            ['03', 'Submitted with missing labs / vitals'],
-            ['04', 'TPA query hits on discharge day'],
-          ].map(([step, text]) => (
-            <div key={step} className="flex items-start gap-2.5">
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-white/15 font-mono text-[11px] font-bold text-teal-100">
-                {step}
-              </span>
-              <span className="text-xs leading-snug text-teal-50/90">{text}</span>
-            </div>
-          ))}
-        </div>
+      <div className="mt-8 grid gap-5 sm:grid-cols-3">
+        {[
+          {
+            stat: '10–18%',
+            label: 'Insured revenue lost',
+            sub: 'Short-settled or deducted when baseline vitals & lab proofs are missing on submission.',
+          },
+          {
+            stat: '₹1–2 Lakh',
+            label: 'Monthly bleed / 50-bed hospital',
+            sub: 'Post-discharge write-offs and rejected inpatient medical-necessity claims.',
+          },
+          {
+            stat: '30+ Insurers',
+            label: 'Across ~20 TPAs',
+            sub: 'Different portals, shifting IRDAI/GIPSA rules, and manual document checklists.',
+          },
+        ].map((card) => (
+          <div key={card.stat} className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/20 backdrop-blur-sm">
+            <div className="text-4xl font-bold tracking-tight text-white sm:text-5xl tabular-nums">{card.stat}</div>
+            <div className="mt-2.5 text-sm font-semibold text-teal-100">{card.label}</div>
+            <p className="mt-2 text-sm leading-relaxed text-teal-50/85">{card.sub}</p>
+          </div>
+        ))}
       </div>
     ),
   },
@@ -240,22 +222,26 @@ const SLIDES: SlideMeta[] = [
       <div className="mt-7 space-y-5">
         <div className="grid gap-5 md:grid-cols-2">
           <div className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/20">
-            <div className="text-xs font-semibold uppercase tracking-widest text-teal-200">Status Quo (Broken)</div>
+            <div className="text-xs font-semibold uppercase tracking-widest text-teal-200">Why Google Voice Alone Fails Here</div>
             <p className="mt-2 text-lg font-semibold text-white">
-              2-line slip → Clerk guesses → Portal submit → 6h query
+              One-way typing — no clinical memory, no TPA audit
             </p>
-            <p className="mt-2 text-sm leading-relaxed text-teal-50/85">
-              Missing clinical proofs are discovered by the TPA only <em>after</em> the doctor has left the ward.
-            </p>
+            <ul className="mt-3 space-y-1.5 text-sm text-teal-50/85">
+              <li>• Only types raw text — never knows Star Health or HDFC rules</li>
+              <li>• Fails in Firefox/Brave &amp; mixes up noisy regional speech</li>
+              <li>• Never asks back for missing BP, NS1, or physiotherapy history</li>
+            </ul>
           </div>
-          <div className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/20">
-            <div className="text-xs font-semibold uppercase tracking-widest text-teal-200">With ClinicaVoice Copilot</div>
+          <div className="rounded-3xl bg-white/15 p-6 ring-1 ring-white/30">
+            <div className="text-xs font-semibold uppercase tracking-widest text-teal-100">Hey Koala Voice Copilot (ClinicaVoice)</div>
             <p className="mt-2 text-lg font-semibold text-white">
-              20s Voice / Slip OCR → Pre-Auth Audit → 1-Tap Mobile Sign-Off
+              EN / HI / KN / ML WebRTC → English SOAP &amp; Gap Check
             </p>
-            <p className="mt-2 text-sm leading-relaxed text-teal-50/85">
-              Catches missing vitals, NS1/CBC/MRI proofs &amp; room caps before submission — with Zespan guardrails &amp; A4 PDF / FHIR R4 export.
-            </p>
+            <ul className="mt-3 space-y-1.5 text-sm text-teal-50/95">
+              <li>• Sarvam <span className="font-mono text-xs">saaras:v3</span> + Deepgram <span className="font-mono text-xs">Nova-3</span> + tuned VAD (no <span className="italic">hmm</span> noise)</li>
+              <li>• Speaks in Hindi, Kannada, or Malayalam → auto-translates to Stage 2 English</li>
+              <li>• Fires live audit tools mid-call &amp; pairs with Zespan + 1-tap Mobile Lock</li>
+            </ul>
           </div>
         </div>
 
@@ -312,55 +298,36 @@ export default function PresentPage() {
     >
       {isDark && <Rings className="pointer-events-none fixed -right-40 -top-40 size-[720px] opacity-55" />}
 
-      {/* Clean Top Bar: Brand + Slide Selector + Demo CTA */}
+      {/* Clean Top Bar: Brand + Slide Selector */}
       <header className="relative z-10 flex items-center justify-between px-6 py-4 lg:px-12">
         <Logo light={isDark} />
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5">
-            {SLIDES.map((s, i) => (
-              <button
-                key={s.n}
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setIdx(i)}
-                className={cx(
-                  'h-8 rounded-full px-3 text-xs font-semibold transition outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/50',
-                  i === idx
-                    ? isDark
-                      ? 'bg-white text-teal-900'
-                      : 'bg-teal-700 text-white'
-                    : isDark
-                    ? 'bg-white/15 text-white hover:bg-white/25'
-                    : 'bg-white text-muted ring-1 ring-teal-100 hover:text-teal-950',
-                )}
-              >
-                {s.n}
-              </button>
-            ))}
-          </div>
-          <a
-            href="/#/app"
-            className={cx(
-              'rounded-full px-4 py-1.5 text-xs font-semibold transition outline-none focus:outline-none',
-              isDark ? 'bg-white text-teal-900 hover:bg-teal-50' : 'bg-teal-700 text-white hover:bg-teal-800',
-            )}
-          >
-            Open Demo
-          </a>
+        <div className="flex items-center gap-1.5">
+          {SLIDES.map((s, i) => (
+            <button
+              key={s.n}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setIdx(i)}
+              className={cx(
+                'h-8 rounded-full px-3 text-xs font-semibold transition outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/50',
+                i === idx
+                  ? isDark
+                    ? 'bg-white text-teal-900'
+                    : 'bg-teal-700 text-white'
+                  : isDark
+                  ? 'bg-white/15 text-white hover:bg-white/25'
+                  : 'bg-white text-muted ring-1 ring-teal-100 hover:text-teal-950',
+              )}
+            >
+              {s.n}
+            </button>
+          ))}
         </div>
       </header>
 
       {/* Main Slide Canvas */}
       <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-6 pb-10 pt-2 lg:px-12">
         <div className="flex items-center gap-3">
-          <span
-            className={cx(
-              'rounded-full px-3 py-1 text-xs font-bold tracking-wider',
-              isDark ? 'bg-white/15 text-teal-100' : 'bg-teal-100/80 text-teal-800',
-            )}
-          >
-            SLIDE {slide.n} / 05
-          </span>
           <span className={cx('text-xs font-semibold uppercase tracking-[0.18em]', isDark ? 'text-teal-100' : 'text-teal-700')}>
             {slide.kicker}
           </span>
