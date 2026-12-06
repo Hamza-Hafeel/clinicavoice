@@ -11,6 +11,7 @@ interface DoctorViewProps {
   voiceLang: VoiceLang
   onVoiceLangChange: (lang: VoiceLang) => void
   recording: boolean
+  copilotReply?: string | null
   onToggleVoice: () => void
   uploadingProof: boolean
   onTriggerUpload: () => void
@@ -34,6 +35,7 @@ export function DoctorView({
   voiceLang,
   onVoiceLangChange,
   recording,
+  copilotReply,
   onToggleVoice,
   uploadingProof,
   onTriggerUpload,
@@ -122,6 +124,12 @@ export function DoctorView({
             {uploadingProof ? 'Extracting…' : 'Upload Lab PDF'}
           </Button>
         </div>
+
+        {copilotReply && (
+          <div className="mt-3 rounded-xl border border-teal-200 bg-teal-50/80 px-3.5 py-2.5 text-xs text-teal-950">
+            <span className="font-semibold text-teal-800">Hey Koala Copilot:</span> {copilotReply}
+          </div>
+        )}
 
         <textarea
           value={noteInput}

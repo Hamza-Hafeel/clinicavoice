@@ -9,6 +9,7 @@ import {
   SEED_CLINICS,
   analyzeClinicalNote,
   checkRoomRentCap,
+  cleanVoiceText,
   getSeedEncounters,
   isSelfPayInsurer,
 } from './src/lib/clinicalEngine'
@@ -749,42 +750,263 @@ async function startServer() {
       })
     }
     const hkBase = (process.env.HEYKOALA_BASE_URL || 'https://worker.heykoala.ai').replace(/\/$/, '')
-    const publicBase = (process.env.PUBLIC_BASE_URL || '').replace(/\/$/, '')
+    const publicBase = (process.env.PUBLIC_BASE_URL || 'https://clinicavoice.nexusmod.works').replace(/\/$/, '')
+    const webhookSecret = (process.env.WEBHOOK_SECRET || '').trim()
+    const secretQ = webhookSecret ? `?secret=${encodeURIComponent(webhookSecret)}` : ''
     const enc = encounters.find((e) => e.id === req.body?.encounter_id) || encounters[0]
+    const mode = String(req.body?.mode || 'doctor_scribe')
+    const lang = String(req.body?.language || 'en-IN')
+
     try {
       const resp = await fetch(`${hkBase}/webCall`, {
         method: 'POST',
         headers: { 'X-API-Key': hkKey, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          participant_name: enc.patient_name,
-          participant_identity: `${enc.id}-${crypto.randomBytes(3).toString('hex')}`,
-          webhook_url: publicBase ? `${publicBase}/api/voice/webhook` : undefined,
-          metadata: { encounter_id: enc.id, language: req.body?.language || 'en-IN', insurer: enc.insurer },
+          participant_name: mode === 'patient_intake' ? enc.patient_name : 'Attending Clinician',
+          participant_identity: `${enc.id}-${mode}-${crypto.randomBytes(3).toString('hex')}`,
+          webhook_url: `${publicBase}/api/voice/webhook${secretQ}`,
+          metadata: {
+            encounter_id: enc.id,
+            mode,
+            language: lang,
+            insurer: enc.insurer,
+            ward_category: enc.ward_category,
+            dpdp_preauthorized: Boolean(req.body?.dpdp_preauthorized ?? true),
+          },
         }),
       })
       if (!resp.ok) {
         return res.json({ mode: 'browser_fallback', token: '', room_name: 'local-browser-mic', agent_name: 'ClinicaVoice Browser Dictation', livekit_url: '', has_livekit_url: false, noise_cancellation: false })
       }
       const data = (await resp.json()) as Record<string, unknown>
+      addTrace(
+        'HEY_KOALA',
+        `Copilot Live Session (${enc.id})`,
+        `Room ${String(data.room_name || 'live')} · Lang ${lang} · Tools armed`,
+        'PASS',
+        enc.id,
+      )
       return res.json({ mode: 'heykoala', ...data })
     } catch {
       return res.json({ mode: 'browser_fallback', token: '', room_name: 'local-browser-mic', agent_name: 'ClinicaVoice Browser Dictation', livekit_url: '', has_livekit_url: false, noise_cancellation: false })
     }
   })
 
+  function checkWebhookAuth(req: express.Request): boolean {
+    const secret = (process.env.WEBHOOK_SECRET || '').trim()
+    if (!secret) return true
+    const hdr = String(req.headers['x-webhook-secret'] || '')
+    const qry = String(req.query.secret || '')
+    return hdr === secret || qry === secret
+  }
+
   app.post('/api/voice/webhook', (req, res) => {
+    if (!checkWebhookAuth(req)) return res.status(401).json({ detail: 'Invalid webhook secret' })
     const body = (req.body || {}) as Record<string, unknown>
     const meta = (body.metadata || {}) as Record<string, unknown>
-    const encId = String(meta.encounter_id || body.encounter_id || '')
-    const transcriptText = String(body.transcript || body.text || '').trim()
-    if (encId && transcriptText) {
-      const idx = encounters.findIndex((e) => e.id === encId)
-      if (idx !== -1 && !encounters[idx].doctor_dictation.includes(transcriptText)) {
-        const enc = encounters[idx]
-        const combined = enc.doctor_dictation ? `${enc.doctor_dictation.trim()}\n${transcriptText}` : transcriptText
-        encounters[idx] = { ...enc, doctor_dictation: combined, updated_at: nowIso() }
-      }
+    const encId = String(meta.encounter_id || body.encounter_id || 'IPD-104')
+    const mode = String(meta.mode || 'doctor_scribe')
+    const lang = String(meta.language || 'en-IN').trim() || 'en-IN'
+    const publicBase = (process.env.PUBLIC_BASE_URL || 'https://clinicavoice.nexusmod.works').replace(/\/$/, '')
+    const webhookSecret = (process.env.WEBHOOK_SECRET || '').trim()
+    const secretQ = webhookSecret ? `?secret=${encodeURIComponent(webhookSecret)}` : ''
+    const toolHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(webhookSecret ? { 'X-Webhook-Secret': webhookSecret } : {}),
     }
+
+    const enc = encounters.find((e) => e.id === encId) || encounters[0]
+    const missingList = enc.tpa_audit?.missing_items?.length
+      ? enc.tpa_audit.missing_items.join('; ')
+      : 'None — all primary insurer proofs already captured'
+    const roomCap = checkRoomRentCap(enc)
+    const roomNote = roomCap.exceeds
+      ? `Room cap warning: ${enc.ward_category} (${enc.room_rent_per_day}/day exceeds ${enc.policy_room_cap_per_day}/day cap — ~${roomCap.proportionateCutPct}% proportionate deduction risk).`
+      : `Room rent within cap (${enc.room_rent_per_day}/day <= ${enc.policy_room_cap_per_day}/day).`
+
+    const systemPrompt = [
+      `You are ClinicaVoice's concise Clinical & Pre-Auth Copilot assisting hospital staff for patient ${enc.patient_name} (${enc.age_sex}, Insurer: ${enc.insurer}, Policy: ${enc.policy_no}).`,
+      `DPDP Act 2023 standing consent is ALREADY authorized by the hospital desk — NEVER ask verbally for privacy or consent.`,
+      `Ignore background noise, breath artifacts, or filler words ('hmm', 'uh', 'okay'). Wait for clear clinical information.`,
+      `Keep every spoken response ultra-brief (1 short sentence max), calm, and strictly clinical — NEVER invent unstated vitals/labs or prescribe drugs.`,
+      `Current ${enc.insurer} missing proofs: ${missingList}. ${roomNote}`,
+      mode === 'patient_intake'
+        ? `As soon as the coordinator or RMO speaks symptoms/complaint, ward details, or clinical notes, IMMEDIATELY call \`audit_clinical_case\` so the ABDM SOAP note updates live on screen, then state concisely what vital or lab report is still needed.`
+        : `When the clinician dictates findings, symptoms, vitals, diagnosis, or plan, IMMEDIATELY call \`audit_clinical_case\` to structure the SOAP + ICD-10 note live. When they confirm missing vitals, NS1/CBC/MRI reports, or treatment plan, IMMEDIATELY call \`confirm_clinical_proof\` and confirm the updated readiness %.`,
+    ].join('\n')
+
+    const tools = [
+      {
+        name: 'audit_clinical_case',
+        description: 'Structure dictated clinical findings into ABDM SOAP + ICD-10-CM and run insurer pre-auth gap checks live on screen.',
+        method: 'POST',
+        url: `${publicBase}/api/tools/clinical-audit`,
+        headers: toolHeaders,
+        parameters: [
+          { name: 'encounter_id', type: 'string', description: `Always pass ${enc.id}`, required: true, location: 'body' },
+          { name: 'doctor_note', type: 'string', description: 'Spoken clinical findings, symptoms, vitals, diagnosis, or plan', required: true, location: 'body' },
+        ],
+      },
+      {
+        name: 'confirm_clinical_proof',
+        description: 'Add confirmed vitals (BP, HR, Temp), diagnostic lab proof (NS1, CBC, MRI), or inpatient treatment plan to close pre-auth gaps live.',
+        method: 'POST',
+        url: `${publicBase}/api/tools/confirm-proof`,
+        headers: toolHeaders,
+        parameters: [
+          { name: 'encounter_id', type: 'string', description: `Always pass ${enc.id}`, required: true, location: 'body' },
+          { name: 'confirmed_proof', type: 'string', description: 'Exact vitals, lab confirmation, or clinical addendum spoken', required: true, location: 'body' },
+        ],
+      },
+      {
+        name: 'save_patient_intake',
+        description: 'Save initial admission complaint, duration, and allergies live onto the encounter.',
+        method: 'POST',
+        url: `${publicBase}/api/tools/intake`,
+        headers: toolHeaders,
+        parameters: [
+          { name: 'encounter_id', type: 'string', description: `Always pass ${enc.id}`, required: true, location: 'body' },
+          { name: 'chief_complaint', type: 'string', description: 'Primary admitting complaint', required: true, location: 'body' },
+          { name: 'transcript_summary', type: 'string', description: 'Concise admission summary', required: true, location: 'body' },
+        ],
+      },
+    ]
+
+    const useSarvam = ['hi-IN', 'kn-IN', 'ml-IN', 'ta-IN', 'te-IN'].includes(lang)
+    const sttConfig = useSarvam
+      ? { provider: 'sarvam', config: { model: 'saaras:v3', language: lang } }
+      : { provider: 'inference', config: { model: 'deepgram/nova-3', language: 'en' } }
+
+    addTrace(
+      'WEBHOOK',
+      `Copilot Armed (${enc.id} · ${lang})`,
+      `${useSarvam ? `Sarvam (${lang})` : 'Deepgram Nova-3'} + 3 live tools ready`,
+      'PASS',
+      enc.id,
+    )
+
+    return res.json({
+      system_prompt: systemPrompt,
+      model_type: 'standard',
+      first_message: 'Please dictate patient case.',
+      uninterruptible_greeting: false,
+      stt_config: sttConfig,
+      llm_config: { provider: 'inference', config: { model: 'openai/gpt-5.4-mini', temperature: 0.25 } },
+      tts_config: {
+        provider: 'inference',
+        config: {
+          model: 'cartesia/sonic-3',
+          voice: '95d51f79-c397-46f9-b49a-23763d3eaa2d',
+          language: 'en',
+        },
+      },
+      tools,
+      vad_config: {
+        min_silence_duration: 0.7,
+        activation_threshold: 0.78,
+        min_speech_duration: 0.25,
+        prefix_padding_duration: 0.5,
+        min_endpointing_delay: 0.4,
+        max_endpointing_delay: 1.7,
+        min_interruption_duration: 0.6,
+        min_interruption_words: 2,
+        resume_false_interruption: true,
+        false_interruption_timeout: 0.9,
+      },
+      call_event_webhook: {
+        webhook_url: `${publicBase}/api/voice/events${secretQ}`,
+        call_events: ['room_started', 'room_finished', 'participant_joined', 'participant_left'],
+      },
+    })
+  })
+
+  app.post('/api/tools/clinical-audit', (req, res) => {
+    if (!checkWebhookAuth(req)) return res.status(401).json({ detail: 'Invalid webhook secret' })
+    const body = (req.body || {}) as Record<string, unknown>
+    const encId = String(body.encounter_id || 'IPD-104')
+    const idx = encounters.findIndex((e) => e.id === encId)
+    if (idx === -1) return res.status(404).json({ detail: 'Encounter not found' })
+    const note = cleanVoiceText(String(body.doctor_note || ''))
+    if (!note) return res.json({ ok: true, spoken_instruction: 'Listening — please state symptoms, vitals, or findings.' })
+
+    const enc = encounters[idx]
+    const combined = enc.doctor_dictation && !enc.doctor_dictation.includes(note) ? `${enc.doctor_dictation.trim()} ${note}` : note
+    const { encounter: updated, piiRedactions } = analyzeClinicalNote(enc, combined, enc.intake?.transcript || note)
+    encounters[idx] = updated
+    addTrace(
+      'KOALA_COPILOT',
+      `Live Voice SOAP & Audit (${updated.id})`,
+      `Readiness ${updated.tpa_audit.claim_readiness_pct}% | Missing: ${updated.tpa_audit.missing_items.length} | PII masked: ${piiRedactions}`,
+      updated.tpa_audit.claim_readiness_pct >= 85 ? 'PASS' : 'WARN',
+      updated.id,
+    )
+    const nextNeed = updated.tpa_audit.missing_items[0]
+    return res.json({
+      ok: true,
+      claim_readiness_pct: updated.tpa_audit.claim_readiness_pct,
+      missing_items: updated.tpa_audit.missing_items,
+      spoken_instruction: nextNeed
+        ? `Recorded note at ${updated.tpa_audit.claim_readiness_pct}% readiness. Still need ${nextNeed}.`
+        : `All ${updated.insurer} requirements verified at ${updated.tpa_audit.claim_readiness_pct}% readiness.`,
+    })
+  })
+
+  app.post('/api/tools/confirm-proof', (req, res) => {
+    if (!checkWebhookAuth(req)) return res.status(401).json({ detail: 'Invalid webhook secret' })
+    const body = (req.body || {}) as Record<string, unknown>
+    const encId = String(body.encounter_id || 'IPD-104')
+    const idx = encounters.findIndex((e) => e.id === encId)
+    if (idx === -1) return res.status(404).json({ detail: 'Encounter not found' })
+    const proof = cleanVoiceText(String(body.confirmed_proof || ''))
+    if (!proof) return res.json({ ok: true, spoken_instruction: 'No proof noted — please repeat vitals or lab result.' })
+
+    const enc = encounters[idx]
+    const combined = `${enc.doctor_dictation ? enc.doctor_dictation.trim() + '\n' : ''}Copilot Verified Addendum: ${proof}`
+    const { encounter: updated } = analyzeClinicalNote(enc, combined, enc.intake?.transcript || proof)
+    encounters[idx] = updated
+    addTrace(
+      'KOALA_COPILOT',
+      `Copilot Proof Confirmed (${updated.id})`,
+      `${proof.slice(0, 120)} · Readiness ${updated.tpa_audit.claim_readiness_pct}%`,
+      updated.tpa_audit.claim_readiness_pct >= 85 ? 'PASS' : 'WARN',
+      updated.id,
+    )
+    const nextNeed = updated.tpa_audit.missing_items[0]
+    return res.json({
+      ok: true,
+      claim_readiness_pct: updated.tpa_audit.claim_readiness_pct,
+      missing_items: updated.tpa_audit.missing_items,
+      spoken_instruction: nextNeed
+        ? `Updated readiness to ${updated.tpa_audit.claim_readiness_pct}%. Next needed: ${nextNeed}.`
+        : `${updated.insurer} pre-auth checklist complete at ${updated.tpa_audit.claim_readiness_pct}%. Ready for doctor sign-off.`,
+    })
+  })
+
+  app.post('/api/tools/intake', (req, res) => {
+    if (!checkWebhookAuth(req)) return res.status(401).json({ detail: 'Invalid webhook secret' })
+    const body = (req.body || {}) as Record<string, unknown>
+    const encId = String(body.encounter_id || 'IPD-104')
+    const idx = encounters.findIndex((e) => e.id === encId)
+    if (idx === -1) return res.status(404).json({ detail: 'Encounter not found' })
+    const summary = cleanVoiceText(String(body.transcript_summary || body.chief_complaint || ''))
+    if (!summary) return res.json({ ok: true, spoken_instruction: 'Intake noted.' })
+
+    const enc = encounters[idx]
+    const { encounter: updated } = analyzeClinicalNote(enc, enc.doctor_dictation || summary, summary)
+    encounters[idx] = {
+      ...updated,
+      intake: { ...updated.intake, chief_complaint: cleanVoiceText(String(body.chief_complaint || summary)) || summary, transcript: summary },
+    }
+    addTrace('KOALA_COPILOT', `Admission Intake Saved (${updated.id})`, summary.slice(0, 140), 'PASS', updated.id)
+    return res.json({ ok: true, spoken_instruction: `Intake saved for ${updated.patient_name}. Dictate vitals or labs next if available.` })
+  })
+
+  app.post('/api/voice/events', (req, res) => {
+    if (!checkWebhookAuth(req)) return res.status(401).json({ detail: 'Invalid webhook secret' })
+    const payload = (req.body || {}) as Record<string, unknown>
+    const evt = String(payload.event || payload.status || 'call_update')
+    const room = String(payload.room_name || 'room')
+    addTrace('HEY_KOALA', `Voice Event: ${evt}`, `Room ${room}`, 'PASS')
     return res.json({ ok: true })
   })
 

@@ -60,6 +60,7 @@ export default function Workspace() {
   // Capture & Voice
   const [voiceLang, setVoiceLang] = useState<VoiceLang>('en-IN')
   const [recording, setRecording] = useState(false)
+  const [copilotReply, setCopilotReply] = useState<string | null>(null)
   const [noteInput, setNoteInput] = useState('')
   const [uploadingProof, setUploadingProof] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
@@ -121,7 +122,16 @@ export default function Workspace() {
     if (!activeEnc) return
     setNoteInput(activeEnc.doctor_dictation || activeEnc.intake?.transcript || '')
     setDoctorPing(null)
+    setCopilotReply(null)
   }, [activeEnc?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!recording) return
+    const t = setInterval(() => {
+      refreshAll()
+    }, 2000)
+    return () => clearInterval(t)
+  }, [recording, refreshAll])
 
   useEffect(() => {
     return () => {
@@ -154,11 +164,12 @@ export default function Workspace() {
       return
     }
 
-    // 1. Primary path: Live Hey Koala WebRTC voice agent
+    // 1. Primary path: Live Hey Koala WebRTC voice copilot
+    setCopilotReply(null)
     try {
       const voiceSession = await startVoiceSession({
         encounter_id: activeEnc.id,
-        mode: isDoctor ? 'doctor_scribe' : 'patient_intake',
+        mode: step === 2 ? 'doctor_scribe' : 'patient_intake',
         language: voiceLang,
         noise_cancellation_provider: 'none',
         dpdp_preauthorized: true,
@@ -175,10 +186,16 @@ export default function Workspace() {
           } else if (s === 'ended') {
             koalaRef.current = null
             setRecording(false)
+            refreshAll()
           }
         })
 
         call.on('transcript', (seg) => {
+          if (seg.speaker === 'agent') {
+            const reply = seg.text.trim()
+            if (reply && seg.final) setCopilotReply(reply)
+            return
+          }
           if (seg.speaker !== 'user') return
           const cleaned = cleanVoiceText(seg.text)
           if (!cleaned || !seg.final) return
@@ -234,7 +251,7 @@ export default function Workspace() {
 
     rec.lang = voiceLang
     rec.continuous = true
-    rec.interimResults = false
+    rec.interimResults = true
     const base = noteInput ? noteInput.trimEnd() + ' ' : ''
     rec.onresult = (e) => {
       let text = ''
@@ -624,6 +641,7 @@ export default function Workspace() {
                   voiceLang={voiceLang}
                   onVoiceLangChange={setVoiceLang}
                   recording={recording}
+                  copilotReply={copilotReply}
                   onToggleVoice={handleToggleVoice}
                   uploadingProof={uploadingProof}
                   onTriggerUpload={() => proofInputRef.current?.click()}
@@ -712,6 +730,7 @@ export default function Workspace() {
                 voiceLang={voiceLang}
                 onVoiceLangChange={setVoiceLang}
                 recording={recording}
+                copilotReply={copilotReply}
                 onToggleVoice={handleToggleVoice}
                 uploadingProof={uploadingProof}
                 onTriggerUpload={() => proofInputRef.current?.click()}
