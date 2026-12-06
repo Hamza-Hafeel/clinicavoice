@@ -111,12 +111,6 @@ const FEATURE_GROUPS: FeatureGroup[] = [
         starter: false,
         pro: true,
       },
-      {
-        name: 'Self-Pay / Cash Settlement Bypass',
-        detail: 'Automatically skips TPA rules for walk-in cash or UPI admissions',
-        starter: true,
-        pro: true,
-      },
     ],
   },
   {

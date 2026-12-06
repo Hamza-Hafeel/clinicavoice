@@ -67,6 +67,15 @@ function getRecognition(): SpeechRec | null {
   return Ctor ? new Ctor() : null
 }
 
+function cleanVoiceText(raw: string): string {
+  return (raw || '')
+    .replace(/\b(?:silence|hmm+|uh+|um+|mm+|er+|ah+)\b[\s.,!?]*/gi, ' ')
+    .replace(/^(?:okay|ok|thank you|thanks)[\s.,!?]+/i, '')
+    .replace(/[\s.,!?]+(?:okay|ok|thank you|thanks)[\s.,!?]*$/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s.,;:-]+|[\s.,;:-]+$/g, '')
+}
+
 function Card({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cx('rounded-2xl border border-teal-100 bg-white shadow-sm', className)}>{children}</div>
 }
@@ -118,6 +127,8 @@ export default function Workspace() {
   const [uploadingProof, setUploadingProof] = useState(false)
   const [pingLoading, setPingLoading] = useState(false)
   const [doctorPing, setDoctorPing] = useState<DoctorPingLink | null>(null)
+  const [doctorShareOpen, setDoctorShareOpen] = useState(false)
+  const [voiceLang, setVoiceLang] = useState<'en-IN' | 'hi-IN' | 'kn-IN' | 'ml-IN'>('en-IN')
   const [newPatientOpen, setNewPatientOpen] = useState(false)
   const [newClinicOpen, setNewClinicOpen] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
@@ -271,7 +282,7 @@ export default function Workspace() {
         encounter_id: callEncounterId,
         mode,
         noise_cancellation_provider: 'none',
-        language: 'unknown',
+        language: voiceLang,
         dpdp_preauthorized: true,
       })
       setActiveRoom(res.room_name)
@@ -282,11 +293,13 @@ export default function Workspace() {
 
       const flushSpokenIntakeIfNeeded = async () => {
         if (liveModeRef.current !== 'patient_intake') return
-        const spokenUser = liveSegmentsRef.current
-          .filter((s) => s.speaker === 'user' && s.text.trim())
-          .map((s) => s.text.trim())
-          .join(' ')
-        if (!spokenUser) return
+        const spokenUser = cleanVoiceText(
+          liveSegmentsRef.current
+            .filter((s) => s.speaker === 'user' && s.text.trim())
+            .map((s) => s.text.trim())
+            .join(' '),
+        )
+        if (!spokenUser || spokenUser.split(/\s+/).length < 3) return
         try {
           await analyzeEncounter(
             callEncounterId,
@@ -310,14 +323,17 @@ export default function Workspace() {
       call.on('muted', (m) => setCallMuted(m))
 
       call.on('transcript', (seg) => {
+        const cleanedText = seg.speaker === 'user' ? cleanVoiceText(seg.text) : seg.text.trim()
+        if (seg.speaker === 'user' && !cleanedText) return
+        const cleanSeg = { ...seg, text: cleanedText }
         setLiveSegments((prev) => {
-          const idx = prev.findIndex((x) => x.id === seg.id)
-          const next = idx === -1 ? [...prev, seg] : prev.map((x, i) => (i === idx ? seg : x))
+          const idx = prev.findIndex((x) => x.id === cleanSeg.id)
+          const next = idx === -1 ? [...prev, cleanSeg] : prev.map((x, i) => (i === idx ? cleanSeg : x))
           liveSegmentsRef.current = next
           return next
         })
-        if (mode === 'doctor_scribe' && seg.final && seg.speaker === 'user' && seg.text.trim()) {
-          setDictation((prev) => `${prev.trim()} ${seg.text.trim()}`.trim())
+        if (mode === 'doctor_scribe' && cleanSeg.final && cleanSeg.speaker === 'user' && cleanSeg.text) {
+          setDictation((prev) => `${prev.trim()} ${cleanSeg.text}`.trim())
         }
         requestAnimationFrame(() => {
           if (transcriptBoxRef.current) {
@@ -394,10 +410,11 @@ export default function Workspace() {
 
   const generateSoap = async () => {
     if (!activeEnc) return
-    const text =
-      dictation.trim() ||
-      SAMPLE_DICTATIONS[activeEnc.id] ||
-      `${activeEnc.patient_name} (${activeEnc.age_sex}) admitted for inpatient care. Baseline vitals recorded; management plan documented.`
+    const text = dictation.trim() || cleanVoiceText(activeEnc.intake?.transcript || '')
+    if (!text) {
+      setNotice('Speak, upload an admission slip/PDF, or click Insert sample dictation first')
+      return
+    }
     if (!dictation.trim()) setDictation(text)
     setSoapState('loading')
     try {
@@ -539,7 +556,7 @@ export default function Workspace() {
     reader.readAsDataURL(file)
   }
 
-  const handlePingDoctor = async () => {
+  const handlePingDoctor = async (openModal = true) => {
     if (!activeEnc) return
     setPingLoading(true)
     try {
@@ -553,8 +570,9 @@ export default function Workspace() {
         staffRole,
       )
       setDoctorPing(link)
+      if (openModal) setDoctorShareOpen(true)
       await refreshAll()
-      setNotice(`1-tap mobile fix link ready for ${link.doctor_name}`)
+      setNotice(`1-tap mobile link ready for ${link.doctor_name}`)
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Failed to generate doctor ping link')
     } finally {
@@ -787,7 +805,7 @@ export default function Workspace() {
                     <span className={cx('text-[10px] font-mono', active ? 'text-muted' : 'text-teal-200')}>{q.id}</span>
                   </div>
                   <div className={cx('truncate text-xs', active ? 'text-muted' : 'text-teal-100/80')}>
-                    {qSelfPay ? 'Cash OPD' : q.insurer} · {qBadge}
+                    {q.insurer} · {qBadge}
                   </div>
                 </div>
               </button>
@@ -854,29 +872,31 @@ export default function Workspace() {
                     <span className="rounded-md bg-teal-50 px-2 py-0.5 font-mono text-xs font-semibold text-teal-800 ring-1 ring-teal-200">
                       {activeEnc.id}
                     </span>
-                    {selfPay ? (
-                      <Pill tone="teal">Self-Pay (Cash OPD)</Pill>
-                    ) : (
-                      <Pill tone="lav">
-                        {activeEnc.insurer} {activeEnc.policy_no ? `· ${activeEnc.policy_no}` : ''}
-                      </Pill>
-                    )}
+                    <Pill tone="lav">
+                      {activeEnc.insurer} {activeEnc.policy_no ? `· ${activeEnc.policy_no}` : ''}
+                    </Pill>
                   </div>
                   <div className="mt-0.5 text-xs text-muted">
                     {activeClinic.name}, {activeClinic.city}
-                    {!selfPay && ` · Est. Bill ${inr(activeEnc.estimated_bill_inr || 0)}`}
+                    {` · Est. Bill ${inr(activeEnc.estimated_bill_inr || 0)}`}
                   </div>
                 </>
               ) : (
                 <>
                   <div className="font-semibold text-teal-950">{activeClinic.name}</div>
-                  <div className="text-xs text-muted">{activeClinic.city} · OPD Workspace</div>
+                  <div className="text-xs text-muted">{activeClinic.city} · Cashless TPA Workspace</div>
                 </>
               )}
             </div>
           </div>
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            {activeEnc && (
+              <Button size="sm" variant="outline" onClick={() => handlePingDoctor(true)} disabled={pingLoading}>
+                <Icon name="phone" className="size-3.5" />
+                {pingLoading ? 'Creating Link…' : 'Share Doctor Link'}
+              </Button>
+            )}
             {liveCallState === 'live' && (
               <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200">
                 <span className="size-2 animate-pulse rounded-full bg-emerald-500" />
@@ -1020,7 +1040,29 @@ export default function Workspace() {
                         ? 'Connecting…'
                         : 'Start RMO / TPA Voice Dictation'}
                     </div>
-                    <div className="text-xs text-muted">EN · HI · KN · ML supported</div>
+                    <div className="text-xs text-muted">
+                      {(
+                        [
+                          ['en-IN', 'EN'],
+                          ['hi-IN', 'HI'],
+                          ['kn-IN', 'KN'],
+                          ['ml-IN', 'ML'],
+                        ] as const
+                      ).map(([code, lbl]) => (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => setVoiceLang(code)}
+                          disabled={liveCallState !== 'idle'}
+                          className={cx(
+                            'mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold transition',
+                            voiceLang === code ? 'bg-teal-700 text-white' : 'bg-white text-teal-800 ring-1 ring-teal-200',
+                          )}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -1046,15 +1088,28 @@ export default function Workspace() {
                 </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-teal-200 bg-[#f9fcfc] px-4 py-3">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-teal-950">Paper Slip or Lab PDF Instead of Dictating?</div>
-                  <div className="text-[11px] text-muted">Upload handwritten admission slip photo (JPG/PNG) or lab report (PDF) — AI extracts vitals &amp; labs automatically.</div>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-teal-200 bg-[#f9fcfc] px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-teal-950">Paper Slip or Lab PDF?</div>
+                    <div className="text-[11px] text-muted">Upload slip photo or PDF — zero typing.</div>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => proofInputRef.current?.click()} disabled={uploadingProof}>
+                    <Icon name="upload" className="size-4" />
+                    {uploadingProof ? 'Extracting…' : 'Upload PDF / Slip'}
+                  </Button>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => proofInputRef.current?.click()} disabled={uploadingProof}>
-                  <Icon name="upload" className="size-4" />
-                  {uploadingProof ? 'Extracting…' : 'Upload Slip / Lab PDF'}
-                </Button>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/40 px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-teal-950">Doctor Without Laptop?</div>
+                    <div className="text-[11px] text-muted">Send a 1-tap phone dictation &amp; lock link.</div>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => handlePingDoctor(true)} disabled={pingLoading}>
+                    <Icon name="phone" className="size-4" />
+                    {pingLoading ? 'Creating…' : 'Share to Phone'}
+                  </Button>
+                </div>
               </div>
 
               <div ref={transcriptBoxRef} className="mt-4 max-h-80 space-y-2.5 overflow-y-auto" aria-live="polite">
@@ -1529,7 +1584,7 @@ export default function Workspace() {
                         </Button>
                       )}
                       {!selfPay && (
-                        <Button variant="outline" onClick={handlePingDoctor} disabled={pingLoading}>
+                        <Button variant="outline" onClick={() => handlePingDoctor(true)} disabled={pingLoading}>
                           <Icon name="phone" className="size-4" />
                           {pingLoading ? 'Creating Mobile Link…' : 'Ping Doctor on Mobile'}
                         </Button>
@@ -1690,6 +1745,58 @@ export default function Workspace() {
         </div>
       )}
 
+      {doctorShareOpen && doctorPing && activeEnc && (
+        <div className="no-print fixed inset-0 z-50 grid place-items-center bg-teal-950/50 p-4 backdrop-blur-sm" onClick={() => setDoctorShareOpen(false)}>
+          <div role="dialog" aria-modal="true" className="w-full max-w-md overflow-hidden rounded-2xl border border-teal-100 bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <div className="border-b border-teal-100 bg-teal-800 px-6 py-4 text-white">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200">Zero Laptop Needed on Rounds</div>
+              <h2 className="mt-0.5 text-lg font-semibold">Share Mobile Link to {doctorPing.doctor_name}</h2>
+            </div>
+            <div className="space-y-4 p-6 text-xs">
+              <p className="leading-relaxed text-muted">
+                Send this 1-tap link to the doctor’s phone for <strong>{activeEnc.patient_name} ({activeEnc.id})</strong>. They can dictate for 15 seconds on mobile and tap <strong>Approve &amp; Lock</strong> without opening any laptop dashboard.
+              </p>
+              <div className="rounded-xl border border-teal-200 bg-[#f8fbfb] p-3 font-mono text-[11px] break-all text-teal-950">
+                {doctorPing.mobile_url}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(doctorPing.whatsapp_text)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  Send via WhatsApp
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(doctorPing.mobile_url)
+                    setNotice('Mobile doctor link copied')
+                  }}
+                  className="inline-flex h-9 items-center rounded-full border border-teal-200 bg-white px-4 text-xs font-semibold text-teal-900 hover:bg-teal-50"
+                >
+                  Copy Link
+                </button>
+                <a
+                  href={`/#/doctor-signoff?token=${encodeURIComponent(doctorPing.token)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex h-9 items-center rounded-full border border-teal-200 bg-teal-50 px-4 text-xs font-semibold text-teal-900 hover:bg-teal-100"
+                >
+                  Open Mobile View
+                </a>
+              </div>
+              <div className="flex justify-end border-t border-teal-100 pt-3">
+                <Button variant="ghost" size="sm" onClick={() => setDoctorShareOpen(false)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {newPatientOpen && (
         <NewPatientModal
           clinicId={activeClinicId}
@@ -1841,7 +1948,8 @@ function NewPatientModal({
                 <option value="HDFC Ergo">HDFC Ergo (TPA)</option>
                 <option value="New India Assurance">New India Assurance</option>
                 <option value="ICICI Lombard">ICICI Lombard</option>
-                <option value="No Insurance">No Insurance (Self-Pay)</option>
+                <option value="Niva Bupa">Niva Bupa</option>
+                <option value="Care Health">Care Health</option>
               </select>
             </label>
             {!isSelfPayInsurer(insurer) && (
@@ -1898,7 +2006,7 @@ function NewClinicModal({
         name: name.trim(),
         city,
         attending_doctor: doctor,
-        billing_officer: plan === 'starter' ? 'Self-Pay Desk' : billing,
+        billing_officer: billing,
         default_language: lang,
         plan,
       })

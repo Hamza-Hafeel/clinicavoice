@@ -59,6 +59,18 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _clean_stt_text(text: str) -> str:
+    """Strips phantom silence/filler hallucinations emitted by STT on quiet frames."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return ""
+    cleaned = re.sub(r"\b(?:silence|hmm+|uh+|um+|mm+|er+|ah+)\b[\s.,!?]*", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"^(?:okay|ok|thank you|thanks)[\s.,!?]+", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"[\s.,!?]+(?:okay|ok|thank you|thanks)[\s.,!?]*$", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" ,.;:-")
+    return cleaned
+
+
 def _verify_webhook(request: Request) -> None:
     expected = os.getenv("WEBHOOK_SECRET", "").strip()
     if not expected:
@@ -781,10 +793,13 @@ def analyze_encounter(encounter_id: str, body: AnalyzeTranscriptBody, request: R
             "purpose": enc["dpdp_consent"]["purpose"],
         }
     if body.intake_transcript is not None:
-        enc["intake"]["transcript"] = body.intake_transcript.strip()
-        enc["intake"]["chief_complaint"] = body.intake_transcript.strip()[:120]
+        cleaned_in = _clean_stt_text(body.intake_transcript)
+        if cleaned_in:
+            enc["intake"]["transcript"] = cleaned_in
+            enc["intake"]["chief_complaint"] = cleaned_in[:120]
     if body.doctor_dictation is not None:
-        enc["doctor_dictation"] = body.doctor_dictation.strip()
+        cleaned_doc = _clean_stt_text(body.doctor_dictation)
+        enc["doctor_dictation"] = cleaned_doc or body.doctor_dictation.strip()
 
     try:
         return _apply_bedrock_analysis(
@@ -1256,7 +1271,9 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
     metadata = body.get("metadata") or {}
     enc_id = metadata.get("encounter_id", "IPD-104")
     mode = metadata.get("mode", "doctor_scribe")
-    lang = metadata.get("language", "unknown")
+    lang = (metadata.get("language") or "en-IN").strip()
+    if lang in ("", "unknown"):
+        lang = "en-IN"
     public_base = os.getenv("PUBLIC_BASE_URL", "https://clinicavoice.nexusmod.works").rstrip("/")
     webhook_secret = os.getenv("WEBHOOK_SECRET", "").strip()
     tool_headers = {"Content-Type": "application/json", **({"X-Webhook-Secret": webhook_secret} if webhook_secret else {})}
@@ -1268,6 +1285,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
         system_prompt = (
             f"You are ClinicaVoice's concise IPD Admission & TPA Voice Copilot assisting the duty doctor (RMO) or TPA coordinator for {enc['patient_name']} ({enc['insurer']}). "
             "Follow strict medical guardrails: NEVER invent vitals, lab reports, or prescribe medicine. Keep every spoken reply brisk and under 1-2 short sentences.\n"
+            "Ignore background filler noises like 'silence', 'hmm', 'okay', or breath artifacts; wait for clear clinical information before responding.\n"
             "IMPORTANT: DPDP Act 2023 consent is ALREADY pre-authorized by the hospital standing consent notice. NEVER ask verbally for DPDP consent or privacy confirmation.\n"
             "Step 1: Listen directly for the admitting complaint, symptom duration, vitals, ward/room category, and allergies.\n"
             "Step 2: Call `save_patient_intake` immediately (always pass consent_granted='yes') once the RMO or TPA clerk states the admission summary AND speak back a crisp 1-sentence confirmation."
@@ -1324,10 +1342,17 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
             },
         ]
 
+    use_sarvam_indic = lang in ("hi-IN", "kn-IN", "ml-IN", "ta-IN", "te-IN")
+    stt_cfg = (
+        {"provider": "sarvam", "config": {"model": "saaras:v3", "language": lang}}
+        if use_sarvam_indic
+        else {"provider": "inference", "config": {"model": "deepgram/nova-3", "language": "en"}}
+    )
+
     _log_trace(
         "WEBHOOK",
         f"Agent Config Served ({enc_id} · {mode})",
-        f"Configured Inference GPT-5.4 Mini + Sarvam STT + Cartesia fast TTS + {len(tools)} live HTTP tools",
+        f"Configured GPT-5.4 Mini + {'Sarvam STT (' + lang + ')' if use_sarvam_indic else 'Deepgram Nova-3 EN'} + Cartesia fast TTS + {len(tools)} live HTTP tools",
         "PASS",
         enc_id,
         "openai/gpt-5.4-mini",
@@ -1339,7 +1364,7 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
         "model_type": "standard",
         "first_message": first_message,
         "uninterruptible_greeting": False,
-        "stt_config": {"provider": "sarvam", "config": {"model": "saaras:v3", "language": lang}},
+        "stt_config": stt_cfg,
         "llm_config": {"provider": "inference", "config": {"model": "openai/gpt-5.4-mini", "temperature": 0.3}},
         "tts_config": {
             "provider": "inference",
@@ -1351,14 +1376,14 @@ async def heykoala_agent_config(request: Request) -> dict[str, Any]:
         },
         "tools": tools,
         "vad_config": {
-            "min_silence_duration": 0.55,
-            "activation_threshold": 0.68,
-            "min_speech_duration": 0.15,
+            "min_silence_duration": 0.65,
+            "activation_threshold": 0.78,
+            "min_speech_duration": 0.25,
             "prefix_padding_duration": 0.5,
-            "min_endpointing_delay": 0.3,
-            "max_endpointing_delay": 1.5,
-            "min_interruption_duration": 0.5,
-            "min_interruption_words": 0,
+            "min_endpointing_delay": 0.35,
+            "max_endpointing_delay": 1.6,
+            "min_interruption_duration": 0.6,
+            "min_interruption_words": 2,
             "resume_false_interruption": True,
             "false_interruption_timeout": 0.9,
         },
@@ -1376,7 +1401,9 @@ async def tool_save_intake(request: Request) -> dict[str, Any]:
     enc_id = data.get("encounter_id", "IPD-104")
     enc = db.get_encounter(enc_id) or db.list_encounters()[0]
     consent = str(data.get("consent_granted", "yes")).lower() in ("yes", "true", "1", "granted")
-    summary = data.get("transcript_summary") or data.get("chief_complaint") or "Verbal intake logged."
+    raw_summary = data.get("transcript_summary") or data.get("chief_complaint") or "Verbal intake logged."
+    summary = _clean_stt_text(raw_summary) or "Verbal intake logged."
+    complaint_clean = _clean_stt_text(data.get("chief_complaint", summary)) or summary
 
     enc["dpdp_consent"] = {
         "granted": consent,
@@ -1384,7 +1411,7 @@ async def tool_save_intake(request: Request) -> dict[str, Any]:
         "timestamp": _now_iso(),
         "purpose": enc["dpdp_consent"]["purpose"],
     }
-    enc["intake"]["chief_complaint"] = data.get("chief_complaint", summary)
+    enc["intake"]["chief_complaint"] = complaint_clean
     if data.get("duration"):
         enc["intake"]["duration"] = str(data.get("duration"))
     enc["intake"]["allergies"] = data.get("allergies", enc["intake"].get("allergies", "None reported"))
@@ -1409,7 +1436,7 @@ async def tool_clinical_audit(request: Request) -> dict[str, Any]:
     data = await request.json()
     enc_id = data.get("encounter_id", "IPD-104")
     enc = db.get_encounter(enc_id) or db.list_encounters()[0]
-    note = data.get("doctor_note", "").strip()
+    note = _clean_stt_text(data.get("doctor_note", ""))
     if note:
         enc["doctor_dictation"] = note
     updated = _apply_bedrock_analysis(enc, enc["intake"].get("transcript", ""), enc.get("doctor_dictation", ""))
