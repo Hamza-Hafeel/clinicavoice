@@ -1,4 +1,4 @@
-import { LINES } from './script'
+import { LINES, type Timeline } from './script'
 
 const MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts']
 
@@ -31,11 +31,11 @@ export function wavOrPcmToInt16(bytes: Uint8Array, mimeHint = ''): { pcm: Int16A
   return { pcm: new Int16Array(copy.buffer, 0, Math.floor(copy.byteLength / 2)), rate }
 }
 
-/** Generate the full narration with Gemini TTS. Returns raw 16-bit PCM + sample rate. */
+/** Generate the full narration with Gemini TTS (trustworthy female voice Kore). Returns raw 16-bit PCM + sample rate. */
 export async function generateVoice(apiKey: string): Promise<{ pcm: Int16Array; rate: number }> {
   const prompt =
-    'You are a top commercial voiceover narrator for healthcare technology in India. Read the following ad script in a crisp, confident, warm, persuasive voice with clear diction, ' +
-    'and a short clean pause between paragraphs. Build energy cleanly toward the offer:\n\n' +
+    'You are a trustworthy, warm, confident female healthcare spokesperson narrating a crisp 52-second commercial for Indian hospital directors. ' +
+    'Speak at a brisk, natural commercial pace with crystal-clear pronunciation and a brief pause between each line. Keep total duration around 52 seconds:\n\n' +
     LINES.join('\n\n')
   let lastErr = ''
   for (const model of MODELS) {
@@ -46,7 +46,7 @@ export async function generateVoice(apiKey: string): Promise<{ pcm: Int16Array; 
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
           responseModalities: ['AUDIO'],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } } },
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } },
         },
       }),
     })
@@ -196,4 +196,101 @@ export function scheduleMusic(ctx: AudioContext, out: AudioNode, t0: number, tot
     o.start(safe(ts))
     o.stop(Math.max(now + 0.06, ts + 0.25))
   }
+}
+
+/** Crisp studio WebAudio sound effects synced to visual transitions, stamps, OCR scan, mobile tap & 95% success. */
+export function scheduleSfx(ctx: AudioContext, out: AudioNode, t0: number, tl: Timeline) {
+  const now = ctx.currentTime
+  const sfxBus = ctx.createGain()
+  sfxBus.gain.setValueAtTime(0.34, now)
+  sfxBus.connect(out)
+
+  // Shared short white-noise buffer for subtle air whooshes & paper stamp
+  const noiseLen = Math.round(ctx.sampleRate * 0.45)
+  const noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate)
+  const nd = noiseBuf.getChannelData(0)
+  for (let i = 0; i < noiseLen; i++) nd[i] = Math.random() * 2 - 1
+
+  const playTone = (at: number, fStart: number, fEnd: number, dur: number, vol = 0.2, type: OscillatorType = 'sine') => {
+    if (at + dur <= now) return
+    const safeAt = Math.max(now, at)
+    const o = ctx.createOscillator()
+    o.type = type
+    o.frequency.setValueAtTime(fStart, safeAt)
+    if (fEnd !== fStart) o.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), safeAt + dur)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, safeAt)
+    g.gain.linearRampToValueAtTime(vol, safeAt + 0.015)
+    g.gain.exponentialRampToValueAtTime(0.0005, safeAt + dur)
+    o.connect(g).connect(sfxBus)
+    o.start(safeAt)
+    o.stop(safeAt + dur + 0.02)
+  }
+
+  const playWhoosh = (at: number, fFrom = 420, fTo = 1600, dur = 0.38, vol = 0.12) => {
+    if (at + dur <= now) return
+    const safeAt = Math.max(now, at)
+    const src = ctx.createBufferSource()
+    src.buffer = noiseBuf
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.Q.value = 1.8
+    bp.frequency.setValueAtTime(fFrom, safeAt)
+    bp.frequency.exponentialRampToValueAtTime(fTo, safeAt + dur)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, safeAt)
+    g.gain.linearRampToValueAtTime(vol, safeAt + dur * 0.45)
+    g.gain.exponentialRampToValueAtTime(0.0005, safeAt + dur)
+    src.connect(bp).connect(g).connect(sfxBus)
+    src.start(safeAt)
+    src.stop(safeAt + dur + 0.02)
+  }
+
+  const dur = (i: number) => (i + 1 < tl.starts.length ? tl.starts[i + 1] : tl.total) - tl.starts[i]
+
+  // Transition air whooshes on every circular wipe
+  for (let i = 1; i < tl.starts.length; i++) {
+    playWhoosh(t0 + tl.starts[i] - 0.1, 350, 1500, 0.36, 0.11)
+  }
+
+  // Scene 1: deep alert thud when "Not in the ICU" badge drops
+  playTone(t0 + tl.starts[0] + dur(0) * 0.55, 130, 52, 0.32, 0.32, 'sine')
+
+  // Scene 2: sharp denial stamp impact ("CLAIM STALLED")
+  const stampAt = t0 + tl.starts[1] + dur(1) * 0.42
+  playTone(stampAt, 160, 48, 0.24, 0.36, 'triangle')
+  playWhoosh(stampAt, 900, 280, 0.18, 0.22)
+
+  // Scene 3: bright ClinicaVoice logo reveal glass chord
+  const s3 = t0 + tl.starts[2] + 0.35
+  ;[523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+    playTone(s3 + idx * 0.09, freq, freq * 1.005, 0.9, 0.13, 'sine')
+  })
+
+  // Scene 4: subtle voice-record chime + cyan OCR scan shimmer
+  playTone(t0 + tl.starts[3] + 0.7, 880, 1046.5, 0.16, 0.14, 'sine')
+  playWhoosh(t0 + tl.starts[3] + dur(3) * 0.48, 700, 2600, 0.5, 0.1)
+
+  // Scene 5: soft UI ticks as SOAP, ICD-10 & Audit cards slide in
+  ;[0, 1, 2].forEach((k) => {
+    playTone(t0 + tl.starts[4] + 0.65 + k * 0.85, 740 + k * 110, 880 + k * 110, 0.14, 0.12, 'triangle')
+  })
+
+  // Scene 6: 1-tap phone click + uplifting 95% Ready major chord
+  const tapAt = t0 + tl.starts[5] + dur(5) * 0.74
+  playTone(tapAt, 1400, 620, 0.08, 0.22, 'sine')
+  ;[587.33, 739.99, 880, 1174.66].forEach((freq, idx) => {
+    playTone(tapAt + 0.16 + idx * 0.07, freq, freq, 0.8, 0.15, 'sine')
+  })
+
+  // Scene 7: crisp ROI metric triad (<2 Min, 13x ROI, 4-6 Hrs)
+  ;[0, 1, 2].forEach((k) => {
+    playTone(t0 + tl.starts[6] + 0.35 + k * 0.55, 659.25 + k * 130, 659.25 + k * 130, 0.22, 0.13, 'sine')
+  })
+
+  // Scene 8: warm resolving commercial outro chord
+  const s8 = t0 + tl.starts[7] + 0.45
+  ;[523.25, 659.25, 783.99, 1318.51].forEach((freq, idx) => {
+    playTone(s8 + idx * 0.08, freq, freq, 1.3, 0.12, 'sine')
+  })
 }

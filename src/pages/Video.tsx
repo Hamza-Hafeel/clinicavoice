@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { base64ToPcm, generateVoice, loadBakedVoice, pcmToBase64, pcmToBuffer, scheduleMusic } from '../ad/audio'
+import { base64ToPcm, generateVoice, loadBakedVoice, pcmToBase64, pcmToBuffer, scheduleMusic, scheduleSfx } from '../ad/audio'
 import { drawFrame, H, loadFonts, W } from '../ad/render'
 import { defaultTimeline, LINES, timelineFromVoice, type Timeline } from '../ad/script'
 import { Icon, LinkButton, Logo, Pill } from '../components/ui'
@@ -133,6 +133,7 @@ export default function VideoPage() {
     const startFrom = record ? 0 : time >= tl.total - 0.2 ? 0 : time
     const t0 = actx.currentTime + 0.15 - startFrom
     scheduleMusic(actx, out, t0, tl.total, tl.starts[2])
+    scheduleSfx(actx, out, t0, tl)
     if (voice) {
       const src = actx.createBufferSource()
       src.buffer = pcmToBuffer(actx, voice.pcm, voice.rate)
@@ -223,7 +224,7 @@ export default function VideoPage() {
             Stop losing <span className="text-teal-100">₹1–2 Lakh / month</span> at the TPA desk
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-teal-50/85 sm:text-base">
-            Watch the 70-second hospital overview with Google Gemini voiceover — see why ClinicaVoice works alongside any HMS and pays for itself 13× over from a single saved claim.
+            Watch the 55-second hospital overview with Google Gemini female narration &amp; studio sound effects — see how ClinicaVoice protects every insured rupee without replacing your HMS.
           </p>
 
           <div className="relative mt-6 overflow-hidden rounded-3xl bg-black shadow-[0_40px_80px_-30px_rgba(0,0,0,.7)] ring-1 ring-white/20">

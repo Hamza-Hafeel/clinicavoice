@@ -1,17 +1,17 @@
-// Persuasive hospital buyer commercial narration — spelled-out acronyms keep Gemini TTS diction crisp.
+// Tight ~55-second commercial voiceover script (spelled-out acronyms keep Gemini TTS diction sharp).
 export const LINES = [
-  'Every month, a fifty-bed hospital loses ten to eighteen percent of insured revenue... up to two lakh rupees. Not inside the I C U... but at the T P A desk.',
-  'Doctors carry phones, not laptops. Even with an H M S, one missing B P reading or lab P D F stalls discharge beds for six hours... and triggers painful deductions.',
-  'Meet ClinicaVoice. No H M S replacement needed. Built for Indian cashless and T P A desks.',
-  'Your team dictates for just twenty seconds in English, Hindi, Kannada, or Malayalam... or uploads handwritten slips and lab P D Fs.',
-  'Powered by Hey Koala, A W S Bedrock, and Zespan guardrails... regional speech converts to clinical English SOAP notes, I C D ten codes, and live insurer checks before you submit.',
-  'Every missing vital or room-rent cap risk gets caught instantly. Your doctor approves with one tap on mobile... jumping claim readiness from forty five to ninety five percent.',
-  'Pre-auths drop from forty five minutes to under two minutes. Saving just one claim pays for thirteen months of ClinicaVoice... while patients pay zero rupees.',
-  'Stop losing insured revenue to paperwork. Start your fourteen-day hospital trial from nineteen ninety nine a month at clinicavoice dot nexusmod dot works.',
+  'Hospitals lose ten to eighteen percent of insured revenue... up to two lakh rupees a month. Not in the I C U... at the T P A desk.',
+  'Doctors carry phones, not laptops. Even with an H M S, one missing B P reading or lab PDF stalls beds six hours and triggers cuts.',
+  'Meet ClinicaVoice. Zero H M S replacement. Built for Indian cashless desks.',
+  'Speak twenty seconds in English, Hindi, Kannada, or Malayalam... or upload handwritten slips and lab P D Fs.',
+  'Hey Koala, A W S Bedrock, and Zespan convert regional speech to English SOAP notes, I C D ten codes, and insurer audits before submission.',
+  'Missing vitals or room-cap risks flag immediately. Doctors sign off in one tap on mobile... lifting readiness to ninety five percent.',
+  'Pre-auths drop to under two minutes. Just one saved claim pays for thirteen months... while patients pay zero rupees.',
+  'Stop losing claims to paperwork. Start your hospital trial at nineteen ninety nine a month at clinicavoice dot nexusmod dot works.',
 ]
 
-export const TARGET_DURATION = 58
-export const DEFAULT_SLOTS = [7.5, 7.5, 6.5, 7, 8, 8, 7.5, 7]
+export const TARGET_DURATION = 55
+export const DEFAULT_SLOTS = [6.5, 7, 5.5, 6.5, 7.5, 7.5, 7, 7.5]
 
 export type Timeline = { starts: number[]; total: number; voiceOffset: number }
 
@@ -22,19 +22,11 @@ export function defaultTimeline(): Timeline {
     starts.push(acc)
     acc += s
   }
-  return { starts, total: acc, voiceOffset: 0.6 }
+  return { starts, total: acc, voiceOffset: 0.5 }
 }
 
 /** Map line boundaries onto the narration by snapping proportional estimates to real pauses. */
 export function timelineFromVoice(buffer: AudioBuffer): Timeline {
-  // Exact pause-verified alignment for the baked Gemini 3.8 studio narration (69.19s)
-  if (Math.abs(buffer.duration - 69.19) < 0.6) {
-    return {
-      starts: [0, 9.65, 20.55, 26.55, 33.7, 43.6, 52.65, 61.35],
-      total: 71.2,
-      voiceOffset: 0.4,
-    }
-  }
   const data = buffer.getChannelData(0)
   const rate = buffer.sampleRate
   const win = Math.round(rate * 0.02)
@@ -47,7 +39,6 @@ export function timelineFromVoice(buffer: AudioBuffer): Timeline {
   }
   const peak = Math.max(...rms)
   const silent = rms.map((v) => v < peak * 0.04)
-  // collect pause centres (>= 0.2s of silence)
   const pauses: number[] = []
   let run = 0
   for (let i = 0; i <= silent.length; i++) {
@@ -60,7 +51,7 @@ export function timelineFromVoice(buffer: AudioBuffer): Timeline {
   const dur = buffer.duration
   const chars = LINES.map((l) => l.length)
   const totalChars = chars.reduce((a, b) => a + b, 0)
-  const voiceOffset = 0.6
+  const voiceOffset = 0.5
   const starts = [0]
   let acc = 0
   let last = 0
@@ -79,6 +70,6 @@ export function timelineFromVoice(buffer: AudioBuffer): Timeline {
     last = best
     starts.push(best + voiceOffset)
   }
-  const total = Math.max(TARGET_DURATION, dur + voiceOffset + 1.5)
+  const total = Math.max(TARGET_DURATION, dur + voiceOffset + 1.2)
   return { starts, total, voiceOffset }
 }
