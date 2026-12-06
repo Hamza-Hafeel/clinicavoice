@@ -219,33 +219,32 @@ const SLIDES: SlideMeta[] = [
       </>
     ),
     render: () => (
-      <div className="mt-7 space-y-5">
-        <div className="grid gap-5 md:grid-cols-2">
-          <div className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/20">
-            <div className="text-xs font-semibold uppercase tracking-widest text-teal-200">Why Google Voice Alone Fails Here</div>
-            <p className="mt-2 text-lg font-semibold text-white">
-              One-way typing — no clinical memory, no TPA audit
+      <div className="mt-6 space-y-4">
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className="rounded-3xl bg-white/15 p-5 ring-1 ring-white/30">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-teal-100">1 · Hey Koala Voice Copilot</div>
+            <p className="mt-1.5 text-base font-semibold text-white">Beats plain Google Voice on hospital rounds</p>
+            <p className="mt-1.5 text-xs leading-relaxed text-teal-50/90">
+              Google Voice only types one-way text and breaks on noisy regional speech. Hey Koala runs cross-browser WebRTC (<span className="font-mono">EN/HI/KN/ML</span> via Sarvam + Deepgram), ignores <span className="italic">hmm</span> noise, calls mid-call tools, and asks for missing proof.
             </p>
-            <ul className="mt-3 space-y-1.5 text-sm text-teal-50/85">
-              <li>• Only types raw text — never knows Star Health or HDFC rules</li>
-              <li>• Fails in Firefox/Brave &amp; mixes up noisy regional speech</li>
-              <li>• Never asks back for missing BP, NS1, or physiotherapy history</li>
-            </ul>
           </div>
-          <div className="rounded-3xl bg-white/15 p-6 ring-1 ring-white/30">
-            <div className="text-xs font-semibold uppercase tracking-widest text-teal-100">Hey Koala Voice Copilot (ClinicaVoice)</div>
-            <p className="mt-2 text-lg font-semibold text-white">
-              EN / HI / KN / ML WebRTC → English SOAP &amp; Gap Check
+          <div className="rounded-3xl bg-white/15 p-5 ring-1 ring-white/30">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-teal-100">2 · AWS Bedrock Clinical AI</div>
+            <p className="mt-1.5 text-base font-semibold text-white">Regional voice → Clinical English SOAP &amp; ICD-10</p>
+            <p className="mt-1.5 text-xs leading-relaxed text-teal-50/90">
+              Translates Hindi, Kannada &amp; Malayalam speech into medical English, extracts ABDM SOAP &amp; ICD-10-CM codes, and audits Star/HDFC/IRDAI rules before submission.
             </p>
-            <ul className="mt-3 space-y-1.5 text-sm text-teal-50/95">
-              <li>• Sarvam <span className="font-mono text-xs">saaras:v3</span> + Deepgram <span className="font-mono text-xs">Nova-3</span> + tuned VAD (no <span className="italic">hmm</span> noise)</li>
-              <li>• Speaks in Hindi, Kannada, or Malayalam → auto-translates to Stage 2 English</li>
-              <li>• Fires live audit tools mid-call &amp; pairs with Zespan + 1-tap Mobile Lock</li>
-            </ul>
+          </div>
+          <div className="rounded-3xl bg-white/15 p-5 ring-1 ring-white/30">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-teal-100">3 · Zespan Guardrails &amp; HITL</div>
+            <p className="mt-1.5 text-base font-semibold text-white">Zero hallucination + DPDP audit trail</p>
+            <p className="mt-1.5 text-xs leading-relaxed text-teal-50/90">
+              Masks Phone/Aadhaar PHI, enforces Zero-Hallucination vitals checks (never guesses BP or labs), and logs every doctor sign-off as a verified <span className="font-mono">human_in_loop</span> span.
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white p-6 text-teal-950 shadow-soft lg:flex-nowrap">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white p-5 text-teal-950 shadow-soft lg:flex-nowrap">
           <div className="min-w-0">
             <div className="text-xs font-bold uppercase tracking-widest text-teal-700">Live Product Walkthrough</div>
             <div className="mt-1 font-display text-2xl">
