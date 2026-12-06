@@ -1,4 +1,4 @@
-"""Indian TPA Cashless Pre-Auth Rules & Seeded Dakshina Kannada OPD Encounters."""
+"""Indian TPA Cashless Pre-Auth Rules & Seeded Dakshina Kannada IPD Encounters."""
 
 from __future__ import annotations
 from copy import deepcopy

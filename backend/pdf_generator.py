@@ -55,7 +55,7 @@ def build_encounter_pdf(enc: dict[str, Any], clinic: dict[str, Any] | None = Non
         rightMargin=14 * mm,
         topMargin=10 * mm,
         bottomMargin=10 * mm,
-        title=f"ClinicaVoice {enc.get('id', 'OPD')} Clinical Packet",
+        title=f"ClinicaVoice {enc.get('id', 'IPD')} Pre-Auth Packet",
         author="ClinicaVoice",
     )
 
@@ -76,13 +76,13 @@ def build_encounter_pdf(enc: dict[str, Any], clinic: dict[str, Any] | None = Non
     doctor_name = enc.get("guardrails", {}).get("signed_by") or clinic.get("attending_doctor") or "Attending Physician"
     insurer = enc.get("insurer") or "Self-Pay (Cash)"
     self_pay = is_self_pay(insurer)
-    enc_id = enc.get("id", "OPD-SESSION")
+    enc_id = enc.get("id", "IPD-SESSION")
     signed = bool(enc.get("guardrails", {}).get("doctor_signed_off"))
 
     story: list[Any] = []
 
     # 1. Clinic Letterhead Banner
-    doc_kind = "SELF-PAY OPD CONSULTATION & Rx SUMMARY" if self_pay else f"CASHLESS TPA PRE-AUTH PACKET | {insurer.upper()}"
+    doc_kind = "HOSPITAL DIRECT BILLING SUMMARY" if self_pay else f"CASHLESS TPA PRE-AUTH PACKET | {insurer.upper()}"
     banner = Table(
         [
             [
@@ -127,7 +127,7 @@ def build_encounter_pdf(enc: dict[str, Any], clinic: dict[str, Any] | None = Non
         ],
         [
             Paragraph("BILLING / INSURER", s_label),
-            Paragraph(_esc("Self-Pay (Cash OPD)" if self_pay else insurer), s_val_bold),
+            Paragraph(_esc("Direct Hospital Billing" if self_pay else insurer), s_val_bold),
             Paragraph("EST. BILL" if not self_pay else "SETTLEMENT", s_label),
             Paragraph(_esc("Direct Cash / UPI" if (self_pay and bill_inr == 0) else f"Rs. {bill_inr:,}"), s_val_bold),
         ],
@@ -305,9 +305,9 @@ def build_encounter_pdf(enc: dict[str, Any], clinic: dict[str, Any] | None = Non
             story.append(Spacer(1, 1.5 * mm))
             story.append(Paragraph(f"Reference: {_esc(tpa.get('rule_reference'))}", s_small))
     else:
-        story.append(Paragraph("4. Direct OPD Settlement", s_section))
+        story.append(Paragraph("4. Direct Hospital Settlement", s_section))
         sp_tbl = Table(
-            [[Paragraph("[SELF-PAY]", s_ok), Paragraph("No insurer pre-auth required. Direct OPD cash / UPI settlement.", s_val)]],
+            [[Paragraph("[DIRECT]", s_ok), Paragraph("Direct hospital billing settlement.", s_val)]],
             colWidths=[26 * mm, 156 * mm],
         )
         sp_tbl.setStyle(

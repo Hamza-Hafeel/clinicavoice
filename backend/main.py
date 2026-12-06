@@ -617,7 +617,7 @@ def create_encounter(body: CreateEncounterBody, request: Request) -> dict[str, A
         "age_sex": body.age_sex.strip() or "45M",
         "city": body.city.strip() or clinic["city"],
         "insurer": insurer_label,
-        "policy_no": "" if self_pay else (body.policy_no.strip() or f"POL-{enc_id.replace('IPD-', '').replace('OPD-', '')}"),
+        "policy_no": "" if self_pay else (body.policy_no.strip() or f"POL-{enc_id.replace('IPD-', '')}"),
         "ward_category": body.ward_category,
         "room_rent_per_day": body.room_rent_per_day,
         "policy_room_cap_per_day": body.policy_room_cap_per_day,
@@ -646,7 +646,7 @@ def create_encounter(body: CreateEncounterBody, request: Request) -> dict[str, A
             "claim_readiness_pct": 100 if self_pay else 0,
             "denial_risk_pct": 0 if self_pay else 100,
             "estimated_deduction_at_risk_inr": 0 if self_pay else body.estimated_bill_inr,
-            "rule_reference": "Self-Pay OPD · Direct Cash / UPI Settlement (No TPA Claim Required)" if self_pay else f"{insurer_label} Cashless Pre-Auth SOP",
+            "rule_reference": "Direct Hospital Billing Settlement" if self_pay else f"{insurer_label} Cashless Pre-Auth SOP",
             "checked_items": ["No insurer pre-auth required (Self-Pay / Cash visit)"] if self_pay else [],
             "missing_items": [] if self_pay else ["Patient intake & clinical note required before billing"],
             "suggested_follow_up_question": "" if self_pay else "Start patient voice intake or doctor dictation to begin.",
@@ -747,7 +747,7 @@ def _apply_bedrock_analysis(encounter: dict[str, Any], intake_text: str, doctor_
         {
             "rule": "Billing Settlement" if self_pay else "TPA Proof Completeness",
             "status": "PASS" if (self_pay or readiness >= 85) else "FLAGGED",
-            "detail": "Direct Self-Pay / Cash OPD — no insurer claim needed" if self_pay else f"Readiness {readiness}% ({len(encounter['tpa_audit']['missing_items'])} gaps remaining)",
+            "detail": "Direct hospital billing — no insurer claim needed" if self_pay else f"Readiness {readiness}% ({len(encounter['tpa_audit']['missing_items'])} gaps remaining)",
         },
     ]
     for note in guard.get("safety_notes", [])[:2]:
@@ -1163,7 +1163,7 @@ def send_encounter_to_billing(encounter_id: str, request: Request) -> dict[str, 
     _log_trace(
         "BILLING",
         f"Bill Sent to Reception ({encounter_id})",
-        "Self-pay / No Insurance OPD bill sent to reception desk",
+        "Direct hospital billing sent to admission desk",
         "PASS",
         encounter_id,
         clinic_id=enc.get("clinic_id"),

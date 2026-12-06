@@ -174,7 +174,7 @@ def analyze_clinical_transcript(
     doctor_dictation: str,
     existing_tpa_context: str = "",
     use_smart_model: bool = False,
-    encounter_id: str = "OPD-SESSION",
+    encounter_id: str = "IPD-SESSION",
     age_sex: str = "",
     allergies: str = "None reported",
 ) -> dict[str, Any]:
@@ -292,10 +292,10 @@ def analyze_clinical_transcript(
         tpa["claim_readiness_pct"] = 100
         tpa["denial_risk_pct"] = 0
         tpa["estimated_deduction_at_risk_inr"] = 0
-        tpa["rule_reference"] = "Self-Pay OPD · Direct Cash / UPI Settlement (No TPA Claim Required)"
+        tpa["rule_reference"] = "Direct Hospital Billing Settlement"
         tpa["checked_items"] = [
-            "No insurer pre-auth required (Self-Pay / Cash visit)",
-            "ABDM SOAP clinical note & itemized OPD settlement ready",
+            "No insurer pre-auth required",
+            "ABDM SOAP clinical note & itemized hospital settlement ready",
         ]
         tpa["missing_items"] = []
         tpa["suggested_follow_up_question"] = ""
@@ -359,7 +359,7 @@ def ai_edit_medications(
     assessment: str,
     age_sex: str = "",
     allergies: str = "None reported",
-    encounter_id: str = "OPD-SESSION",
+    encounter_id: str = "IPD-SESSION",
 ) -> dict[str, Any]:
     """Lets the doctor revise or customize the Rx list via natural-language AI instruction."""
     masked_instr, _ = redact_pii_preview(instruction or "")
@@ -376,7 +376,7 @@ def ai_edit_medications(
     user_prompt = (
         f"Patient Age/Sex: {age_sex or 'Adult'}\n"
         f"Reported Allergies: {allergies or 'None reported'}\n"
-        f"Assessment: {assessment or 'OPD consultation'}\n"
+        f"Assessment: {assessment or 'IPD clinical assessment'}\n"
         f"Intake: {masked_intake or 'N/A'}\n"
         f"Doctor Notes: {masked_doc or 'N/A'}\n"
         f"Current Medications JSON: {json.dumps(current_medications or [])}\n\n"

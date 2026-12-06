@@ -226,7 +226,7 @@ def upsert_clinic(clinic: dict[str, Any]) -> dict[str, Any]:
                 clinic.get("default_language", "en-IN"),
                 clinic["attending_doctor"],
                 clinic.get("billing_officer", "TPA Desk"),
-                clinic.get("reception_desk", "OPD Reception"),
+                clinic.get("reception_desk", "Admission Desk"),
                 plan,
                 sub_status,
             ),

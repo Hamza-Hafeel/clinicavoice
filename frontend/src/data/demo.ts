@@ -52,9 +52,9 @@ export function readinessOf(resolved: Set<ProofId>) {
 export const initialResolved: ProofId[] = ['consent', 'complaint', 'icd']
 
 export const queue = [
-  { id: 'OPD-101', name: 'Lakshmi Rao', insurer: 'HDFC ERGO', reason: 'Knee pain, locking', status: 'Signed' as const },
-  { id: 'OPD-102', name: 'Mohammed Irfan', insurer: 'New India Assurance', reason: 'Diabetes review', status: 'With doctor' as const },
-  { id: 'OPD-103', name: 'Anita Pai', insurer: 'ICICI Lombard', reason: 'Lower back pain', status: 'Waiting' as const },
+  { id: 'IPD-101', name: 'Lakshmi Rao', insurer: 'HDFC ERGO', reason: 'Knee pain, locking', status: 'Signed' as const },
+  { id: 'IPD-102', name: 'Mohammed Irfan', insurer: 'New India Assurance', reason: 'Appendicitis review', status: 'With doctor' as const },
+  { id: 'IPD-103', name: 'Anita Pai', insurer: 'ICICI Lombard', reason: 'High fever, chills', status: 'Waiting' as const },
   { id: 'IPD-104', name: 'Ramesh Shetty', insurer: 'Star Health', reason: 'Fever × 4 days', status: 'Checking in' as const },
 ]
 

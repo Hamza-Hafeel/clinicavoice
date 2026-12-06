@@ -55,8 +55,8 @@ export function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
                     name, verified work email address, clinic workspace ID, and role (Doctor, Billing/TPA Officer, or Reception).
                   </li>
                   <li>
-                    <strong>Verbal Consent &amp; Patient OPD Intake:</strong> Captured only after explicit patient verbal or UI consent
-                    for OPD pre-triage, clinical documentation, and cashless pre-auth / billing settlement.
+                    <strong>Standing Consent &amp; Admission Voice Capture:</strong> Captured under hospital DPDP Act 2023 standing
+                    notice strictly for inpatient clinical documentation, ABDM SOAP structuring, and cashless TPA pre-auths.
                   </li>
                   <li>
                     <strong>Clinical Audio &amp; Transcripts:</strong> Real-time WebRTC audio (via Hey Koala) and doctor dictation are
@@ -78,7 +78,7 @@ export function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
               <section>
                 <h2 className="text-base font-semibold text-teal-950">4. Multi-Clinic Data Isolation &amp; Storage</h2>
                 <p className="mt-1.5">
-                  Clinic workspaces, OPD encounters, and audit trails are stored in PostgreSQL partitioned strictly by{' '}
+                  Hospital workspaces, IPD encounters, and audit trails are stored in PostgreSQL partitioned strictly by{' '}
                   <code className="rounded bg-teal-50 px-1 py-0.5">clinic_id</code>. Cross-clinic requests are blocked at the API layer,
                   and we do not sell or share clinic or patient data for advertising.
                 </p>
