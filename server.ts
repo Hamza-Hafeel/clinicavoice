@@ -1090,6 +1090,9 @@ async function startServer() {
       enc.id,
     )
 
+    const zespanKey = (process.env.ZESPAN_API_KEY || '').trim()
+    const zespanEnv = (process.env.ZESPAN_ENV || 'development').trim() || 'development'
+
     return res.json({
       system_prompt: systemPrompt,
       model_type: 'standard',
@@ -1118,6 +1121,16 @@ async function startServer() {
         resume_false_interruption: true,
         false_interruption_timeout: 0.9,
       },
+      ...(zespanKey
+        ? {
+            observability: {
+              zespan: {
+                api_key: zespanKey,
+                environment: zespanEnv,
+              },
+            },
+          }
+        : {}),
       call_event_webhook: {
         webhook_url: `${publicBase}/api/voice/events${secretQ}`,
         call_events: ['room_started', 'room_finished', 'participant_joined', 'participant_left'],
