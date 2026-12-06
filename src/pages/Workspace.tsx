@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { HeyKoalaCall } from '@heykoalaai/client'
 import { Button, Icon, cx } from '../components/ui'
 import { Sidebar } from '../components/workspace/Sidebar'
 import { CapturePanel, type VoiceLang } from '../components/workspace/CapturePanel'
@@ -32,7 +33,7 @@ type SpeechRec = {
   start: () => void
   stop: () => void
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> & { length: number } }) => void) | null
-  onerror: (() => void) | null
+  onerror: ((e: { error?: string }) => void) | null
   onend: (() => void) | null
 }
 
@@ -69,6 +70,7 @@ export default function Workspace() {
   const [admitOpen, setAdmitOpen] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
 
+  const koalaRef = useRef<HeyKoalaCall | null>(null)
   const recRef = useRef<SpeechRec | null>(null)
   const proofInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -119,6 +121,7 @@ export default function Workspace() {
 
   useEffect(() => {
     return () => {
+      koalaRef.current?.end()
       recRef.current?.stop()
     }
   }, [])
@@ -138,6 +141,8 @@ export default function Workspace() {
   const handleToggleVoice = async () => {
     if (!activeEnc) return
     if (recording) {
+      koalaRef.current?.end()
+      koalaRef.current = null
       recRef.current?.stop()
       recRef.current = null
       setRecording(false)
@@ -145,17 +150,74 @@ export default function Workspace() {
       return
     }
 
+    // 1. Primary path: Live Hey Koala WebRTC voice agent
     try {
-      await startVoiceSession({
+      const voiceSession = await startVoiceSession({
         encounter_id: activeEnc.id,
         mode: isDoctor ? 'doctor_scribe' : 'patient_intake',
         language: voiceLang,
+        noise_cancellation_provider: 'none',
         dpdp_preauthorized: true,
       })
-    } catch {
-      // Fall through cleanly to browser mic
+
+      if (voiceSession.mode === 'heykoala' && voiceSession.token) {
+        const call = new HeyKoalaCall()
+        koalaRef.current = call
+        let hadUserSpeech = false
+
+        call.on('status', (s) => {
+          if (s === 'listening' || s === 'thinking' || s === 'speaking') {
+            setRecording(true)
+          } else if (s === 'ended') {
+            koalaRef.current = null
+            setRecording(false)
+          }
+        })
+
+        call.on('transcript', (seg) => {
+          if (seg.speaker !== 'user') return
+          const cleaned = cleanVoiceText(seg.text)
+          if (!cleaned || !seg.final) return
+          hadUserSpeech = true
+          setNoteInput((prev) => `${prev.trim()} ${cleaned}`.trim())
+        })
+
+        call.on('error', (err) => {
+          koalaRef.current = null
+          setRecording(false)
+          const msg = err?.message || 'Voice connection failed'
+          if (/permission|notallowed|denied/i.test(msg)) {
+            setNotice('Microphone permission blocked — click the lock icon in your browser bar to allow mic.')
+          } else {
+            setNotice(`Hey Koala voice error: ${msg}`)
+          }
+        })
+
+        call.on('ended', () => {
+          koalaRef.current = null
+          setRecording(false)
+          if (hadUserSpeech) {
+            setNotice('Hey Koala dictation captured — click Extract SOAP & Run Payer Audit to update.')
+          }
+        })
+
+        await call.start({ token: voiceSession.token })
+        setRecording(true)
+        setNotice(`Hey Koala live (${voiceLang}) — speak naturally for 20s, then tap Stop.`)
+        return
+      }
+    } catch (err) {
+      koalaRef.current = null
+      setRecording(false)
+      const msg = err instanceof Error ? err.message : ''
+      if (/permission|notallowed|denied/i.test(msg)) {
+        setNotice('Microphone permission blocked — allow microphone access in browser settings.')
+        return
+      }
+      // Fall through cleanly to browser SpeechRecognition if Hey Koala is unreachable
     }
 
+    // 2. Fallback path: Browser Web Speech API (when Hey Koala key/token isn't active)
     const rec = getSpeechRec()
     if (!rec) {
       const sample =
@@ -176,19 +238,30 @@ export default function Workspace() {
       const clean = cleanVoiceText(text)
       if (clean) setNoteInput(base + clean)
     }
-    rec.onerror = () => {
+    rec.onerror = (e) => {
       setRecording(false)
-      setNotice('Microphone permission blocked — you can type or insert sample dictation.')
+      const code = e?.error || 'unknown'
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        setNotice('Microphone permission blocked — allow mic access in the browser address bar.')
+      } else if (code === 'audio-capture') {
+        setNotice('No microphone detected — connect a mic or type / insert sample dictation.')
+      } else if (code === 'network') {
+        setNotice('Browser speech recognition service unavailable — type or insert sample dictation.')
+      } else if (code === 'no-speech') {
+        setNotice('No speech detected — tap Dictate and speak closer to your mic.')
+      } else {
+        setNotice(`Voice input stopped (${code}) — you can type or insert sample dictation.`)
+      }
     }
     rec.onend = () => setRecording(false)
     recRef.current = rec
     try {
       rec.start()
       setRecording(true)
-      setNotice('Listening — speak naturally for 20 seconds, then tap Stop.')
+      setNotice('Listening via browser mic — speak naturally for 20 seconds, then tap Stop.')
     } catch {
       setRecording(false)
-      setNotice('Microphone unavailable — type or insert sample dictation.')
+      setNotice('Microphone unavailable — allow mic permission or type/insert sample dictation.')
     }
   }
 

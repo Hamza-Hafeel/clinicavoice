@@ -14,7 +14,7 @@ import {
 } from './src/lib/clinicalEngine'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const PORT = 3000
+const PORT = Number(process.env.PORT || 3000)
 
 const TOKEN_SECRET = process.env.AUTH_SESSION_SECRET || process.env.ADMIN_SECRET || 'clinicavoice-dev-secret'
 
@@ -685,6 +685,22 @@ async function startServer() {
     } catch {
       return res.json({ mode: 'browser_fallback', token: '', room_name: 'local-browser-mic', agent_name: 'ClinicaVoice Browser Dictation', livekit_url: '', has_livekit_url: false, noise_cancellation: false })
     }
+  })
+
+  app.post('/api/voice/webhook', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>
+    const meta = (body.metadata || {}) as Record<string, unknown>
+    const encId = String(meta.encounter_id || body.encounter_id || '')
+    const transcriptText = String(body.transcript || body.text || '').trim()
+    if (encId && transcriptText) {
+      const idx = encounters.findIndex((e) => e.id === encId)
+      if (idx !== -1 && !encounters[idx].doctor_dictation.includes(transcriptText)) {
+        const enc = encounters[idx]
+        const combined = enc.doctor_dictation ? `${enc.doctor_dictation.trim()}\n${transcriptText}` : transcriptText
+        encounters[idx] = { ...enc, doctor_dictation: combined, updated_at: nowIso() }
+      }
+    }
+    return res.json({ ok: true })
   })
 
   // Vite dev middleware or production static assets
