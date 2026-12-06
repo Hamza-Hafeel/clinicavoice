@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Icon, Logo, Pill, cx } from '../components/ui'
-import { completeDoctorPing, fetchDoctorPing, type DoctorPingContext } from '../lib/api'
+import { completeDoctorPing, fetchDoctorPing, sendDoctorPingLive, type DoctorPingContext } from '../lib/api'
 
 type SpeechRec = {
   lang: string
@@ -48,7 +48,10 @@ export default function DoctorSignOff() {
   const [recording, setRecording] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [doneBanner, setDoneBanner] = useState<string | null>(null)
+  const [liveSynced, setLiveSynced] = useState(false)
   const recRef = useRef<SpeechRec | null>(null)
+  const liveTimerRef = useRef<number | null>(null)
+  const skipNextLiveRef = useRef(false)
 
   useEffect(() => {
     if (!token) {
@@ -68,8 +71,30 @@ export default function DoctorSignOff() {
 
     return () => {
       recRef.current?.stop()
+      if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current)
     }
   }, [token])
+
+  useEffect(() => {
+    if (!token || !ctx || submitting) return
+    if (skipNextLiveRef.current) {
+      skipNextLiveRef.current = false
+      return
+    }
+    if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current)
+    liveTimerRef.current = window.setTimeout(() => {
+      sendDoctorPingLive(token, {
+        draft_text: dictation,
+        doctor_name: doctorName.trim() || ctx.doctor_name,
+        is_speaking: recording,
+      })
+        .then(() => setLiveSynced(Boolean(dictation.trim() || recording)))
+        .catch(() => {})
+    }, 220)
+    return () => {
+      if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current)
+    }
+  }, [dictation, recording, doctorName, token, ctx, submitting])
 
   const toggleMic = () => {
     if (recording) {
@@ -85,7 +110,7 @@ export default function DoctorSignOff() {
     setError(null)
     rec.lang = lang
     rec.continuous = true
-    rec.interimResults = false
+    rec.interimResults = true
     rec.onresult = (e) => {
       const spoken = Array.from(e.results)
         .map((r) => r[0].transcript)
@@ -102,6 +127,11 @@ export default function DoctorSignOff() {
 
   const submitQuickFix = async (approveAndLock: boolean) => {
     if (!token || !ctx) return
+    if (liveTimerRef.current) window.clearTimeout(liveTimerRef.current)
+    if (recording) {
+      recRef.current?.stop()
+      setRecording(false)
+    }
     setSubmitting(true)
     setError(null)
     try {
@@ -110,8 +140,10 @@ export default function DoctorSignOff() {
         approve_and_lock: approveAndLock,
         doctor_name: doctorName.trim() || ctx.doctor_name,
       })
+      skipNextLiveRef.current = true
       setCtx((prev) => (prev ? { ...prev, encounter: res.encounter } : prev))
       setDictation('')
+      setLiveSynced(false)
       setDoneBanner(
         approveAndLock
           ? `Signed & locked by ${res.doctor_name}. Sent back to hospital desk.`
@@ -205,7 +237,15 @@ export default function DoctorSignOff() {
 
               <div className="rounded-2xl border border-teal-200 bg-[#f9fcfc] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-teal-950">Speak Clinical Note / Vitals</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-teal-950">Speak Clinical Note / Vitals</span>
+                    {(recording || liveSynced) && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        <span className="size-1.5 animate-pulse rounded-full bg-emerald-600" />
+                        {recording ? 'Streaming voice live' : 'Live on TPA desk'}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex gap-1">
                     {LANG_OPTIONS.map((l) => (
                       <button

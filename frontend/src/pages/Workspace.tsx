@@ -92,6 +92,30 @@ function CardHeader({ title, subtitle, right }: { title: string; subtitle?: stri
   )
 }
 
+function MobileLiveDraftBanner({
+  draft,
+  className,
+}: {
+  draft?: Encounter['mobile_draft']
+  className?: string
+}) {
+  if (!draft || (!draft.text && !draft.is_speaking)) return null
+  return (
+    <div className={cx('rounded-xl border border-emerald-300 bg-emerald-50/80 p-3.5 text-xs text-teal-950', className)}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 font-semibold text-emerald-900">
+          <span className="size-2 animate-pulse rounded-full bg-emerald-600" />
+          Live from Doctor on Rounds ({draft.doctor_name})
+        </div>
+        <Pill tone="ok">{draft.is_speaking ? 'Speaking live…' : 'Typing live…'}</Pill>
+      </div>
+      <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-teal-950">
+        {draft.text || 'Listening to doctor microphone…'}
+      </p>
+    </div>
+  )
+}
+
 export default function Workspace() {
   const [step, setStep] = useState<0 | 1>(() => (readInitialStep() >= 1 ? 1 : 0))
   const [auth, setAuth] = useState<AuthSession | null>(null)
@@ -143,7 +167,10 @@ export default function Workspace() {
   const liveSegmentsRef = useRef<TranscriptSegment[]>([])
   const proofInputRef = useRef<HTMLInputElement | null>(null)
   const addendumInputRef = useRef<HTMLInputElement | null>(null)
+  const noteTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const transcriptBoxRef = useRef<HTMLDivElement | null>(null)
+  const lastServerNoteRef = useRef<string>('')
+  const lastEncounterIdRef = useRef<string>('')
 
   const isGoogleAuthed = Boolean(auth?.authenticated && auth.user?.clinic_id)
   const isDoctor = staffRole === 'doctor'
@@ -181,23 +208,64 @@ export default function Workspace() {
     }
   }, [activeClinicId, staffRole])
 
+  const syncEncountersLive = useCallback(async () => {
+    try {
+      const encRes = await fetchEncounters(activeClinicId)
+      setEncounters(encRes.encounters)
+      setTraces(encRes.traces || [])
+      setTotalAtRisk(encRes.summary?.at_risk_inr ?? 0)
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, [activeClinicId])
+
   useEffect(() => {
     refreshAll()
   }, [refreshAll])
 
   const activeEnc = encounters.find((e) => e.id === selectedId) || encounters[0] || null
+  const serverNote = activeEnc ? activeEnc.doctor_dictation || activeEnc.intake?.transcript || '' : ''
 
   useEffect(() => {
     if (!activeEnc) return
-    setNoteInput(activeEnc.doctor_dictation || activeEnc.intake?.transcript || '')
-    setDoctorPing(null)
-  }, [activeEnc?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    const switchedEncounter = lastEncounterIdRef.current !== activeEnc.id
+    if (switchedEncounter) {
+      lastEncounterIdRef.current = activeEnc.id
+      lastServerNoteRef.current = serverNote
+      setNoteInput(serverNote)
+      setDoctorPing(null)
+      return
+    }
+    if (serverNote !== lastServerNoteRef.current) {
+      const prevServer = lastServerNoteRef.current
+      lastServerNoteRef.current = serverNote
+      setNoteInput((curr) => {
+        if (!curr.trim() || curr.trim() === prevServer.trim()) return serverNote
+        if (serverNote.startsWith(prevServer) && prevServer.trim()) {
+          const added = serverNote.slice(prevServer.length).trim()
+          return added ? `${curr.trim()}\n${added}` : curr
+        }
+        return serverNote
+      })
+    }
+  }, [activeEnc?.id, serverNote]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (liveCallState !== 'live') return
-    const t = setInterval(refreshAll, 2400)
-    return () => clearInterval(t)
-  }, [liveCallState, refreshAll])
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      syncEncountersLive()
+    }
+    const intervalMs = liveCallState === 'live' ? 1200 : 1500
+    const t = setInterval(tick, intervalMs)
+    const onFocus = () => tick()
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onFocus)
+    return () => {
+      clearInterval(t)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onFocus)
+    }
+  }, [liveCallState, syncEncountersLive])
 
   useEffect(() => {
     return () => {
@@ -403,7 +471,12 @@ export default function Workspace() {
 
   const structureAndAudit = async (moveToAuditStep = false) => {
     if (!activeEnc) return
-    const text = noteInput.trim()
+    const liveDraftText = activeEnc.mobile_draft?.text?.trim() || ''
+    const baseText = noteInput.trim()
+    const text =
+      liveDraftText && !baseText.includes(liveDraftText)
+        ? `${baseText}\nMobile Doctor Dictation (${activeEnc.mobile_draft?.doctor_name || activeClinic.attending_doctor}): ${liveDraftText}`.trim()
+        : baseText
     if (!text) {
       setNotice('Speak, upload a slip/lab PDF, or enter clinical findings first.')
       return
@@ -1254,7 +1327,10 @@ export default function Workspace() {
                 </div>
               )}
 
+              <MobileLiveDraftBanner draft={activeEnc.mobile_draft} className="mt-3" />
+
               <textarea
+                ref={noteTextareaRef}
                 value={noteInput}
                 onChange={(e) => setNoteInput(e.target.value)}
                 rows={4}
@@ -1408,6 +1484,7 @@ export default function Workspace() {
                         : 'Click any red missing item above to pre-fill, upload a lab PDF / slip photo, or ping the doctor on rounds.'
                     }
                   />
+                  <MobileLiveDraftBanner draft={activeEnc.mobile_draft} className="mb-4" />
                   <div className="flex flex-col gap-3 sm:flex-row">
                     <input
                       ref={addendumInputRef}

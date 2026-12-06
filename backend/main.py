@@ -300,6 +300,12 @@ class DoctorPingCompleteBody(BaseModel):
     doctor_name: str = ""
 
 
+class DoctorPingLiveBody(BaseModel):
+    draft_text: str = ""
+    doctor_name: str = ""
+    is_speaking: bool = False
+
+
 @app.get("/api/auth/me")
 def auth_me(request: Request) -> dict[str, Any]:
     session = _get_session(request)
@@ -1029,6 +1035,32 @@ def get_doctor_ping(token: str) -> dict[str, Any]:
     }
 
 
+@app.post("/api/doctor-ping/{token}/live")
+def live_doctor_ping_draft(token: str, body: DoctorPingLiveBody) -> dict[str, Any]:
+    payload = _verify_token(token)
+    if not payload or payload.get("kind") != "doctor_ping":
+        raise HTTPException(status_code=401, detail="Invalid or expired mobile doctor link")
+    enc = db.get_encounter(str(payload.get("encounter_id", "")))
+    if not enc:
+        raise HTTPException(status_code=404, detail="Encounter not found")
+    clinic = db.get_clinic(enc.get("clinic_id") or "") or db.list_clinics()[0]
+    doctor_name = (body.doctor_name or payload.get("doctor_name") or clinic.get("attending_doctor") or "Attending Physician").strip()
+    text = body.draft_text.strip()
+    enc["mobile_draft"] = (
+        {
+            "text": text,
+            "doctor_name": doctor_name,
+            "is_speaking": bool(body.is_speaking),
+            "updated_at": _now_iso(),
+        }
+        if (text or body.is_speaking)
+        else None
+    )
+    enc["updated_at"] = _now_iso()
+    db.save_encounter(enc)
+    return {"ok": True, "mobile_draft": enc["mobile_draft"]}
+
+
 @app.post("/api/doctor-ping/{token}/complete")
 def complete_doctor_ping(token: str, body: DoctorPingCompleteBody) -> dict[str, Any]:
     payload = _verify_token(token)
@@ -1040,6 +1072,7 @@ def complete_doctor_ping(token: str, body: DoctorPingCompleteBody) -> dict[str, 
     clinic = db.get_clinic(enc.get("clinic_id") or "") or db.list_clinics()[0]
     doctor_name = (body.doctor_name or payload.get("doctor_name") or clinic.get("attending_doctor") or "Attending Physician").strip()
 
+    enc["mobile_draft"] = None
     dictation = (body.dictation_text or "").strip()
     if dictation:
         if not enc["dpdp_consent"].get("granted"):
@@ -1061,6 +1094,9 @@ def complete_doctor_ping(token: str, body: DoctorPingCompleteBody) -> dict[str, 
             )
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"AWS Bedrock mobile clarification failed: {exc}")
+    else:
+        enc["updated_at"] = _now_iso()
+        db.save_encounter(enc)
 
     if body.approve_and_lock:
         enc = _apply_doctor_signoff(enc, doctor_name, source_label="Mobile 1-Tap")

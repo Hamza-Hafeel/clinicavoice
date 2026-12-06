@@ -92,6 +92,12 @@ export type Encounter = {
     checks: Array<{ rule: string; status: string; detail: string }>
   }
   attachments?: AttachmentItem[]
+  mobile_draft?: {
+    text: string
+    doctor_name: string
+    is_speaking: boolean
+    updated_at: string
+  } | null
   last_room_name?: string | null
   updated_at: string
 }
@@ -432,6 +438,20 @@ export type DoctorPingContext = {
 
 export function fetchDoctorPing(token: string) {
   return reqJson<DoctorPingContext>(`/api/doctor-ping/${encodeURIComponent(token)}`)
+}
+
+export function sendDoctorPingLive(
+  token: string,
+  body: { draft_text: string; doctor_name?: string; is_speaking?: boolean },
+) {
+  return reqJson<{ ok: boolean; mobile_draft: Encounter['mobile_draft'] }>(
+    `/api/doctor-ping/${encodeURIComponent(token)}/live`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  )
 }
 
 export function completeDoctorPing(
