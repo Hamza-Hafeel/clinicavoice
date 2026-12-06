@@ -150,18 +150,31 @@ export function CapturePanel({
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() =>
-              onNoteChange(
-                SAMPLE_DICTATIONS[encounter.id] ||
-                  `Admitting ${encounter.patient_name}, ${encounter.age_sex}, acute symptoms for 3 days, ${encounter.ward_category || 'Semi-Private Ward'}, ${encounter.insurer} cashless.`,
-              )
-            }
-            className="text-xs font-semibold text-teal-800 hover:text-teal-950 hover:underline"
-          >
-            Insert sample 20s dictation
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                onNoteChange(
+                  SAMPLE_DICTATIONS[encounter.id] ||
+                    `Admitting ${encounter.patient_name}, ${encounter.age_sex}, acute symptoms for 3 days, ${encounter.ward_category || 'Semi-Private Ward'}, ${encounter.insurer} cashless.`,
+                )
+              }
+              className="text-xs font-semibold text-teal-800 hover:text-teal-950 hover:underline"
+            >
+              Insert sample 20s dictation
+            </button>
+            <a
+              href={
+                encounter.id === 'IPD-105'
+                  ? '/samples/Lakshmi-Bhat-Knee-MRI-Physio-Report.pdf'
+                  : '/samples/Ramesh-Shetty-Dengue-NS1-CBC-Lab-Report.pdf'
+              }
+              download
+              className="text-xs font-semibold text-teal-700 hover:text-teal-950 hover:underline"
+            >
+              Download sample Lab PDF
+            </a>
+          </div>
 
           <Button size="sm" onClick={onAnalyze} disabled={analyzing || !noteInput.trim()} className="whitespace-nowrap shrink-0">
             {analyzing ? 'Auditing Claim…' : 'Extract SOAP & Run Payer Audit'}
